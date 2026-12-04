@@ -257,7 +257,7 @@ export class TriageTableController {
       <form class="floating-popover-foot link-form" data-link-form>
         <label class="field-label" style="grid-column:1/-1;">Ou digite um ou mais códigos CBS (separados por vírgula)</label>
         <input type="text" class="cell-input mono" name="codes" placeholder="Ex.: 000445, 005958" />
-        <input type="number" class="cell-input mono" name="mult" min="1" value="1" title="Unidades por caixa" style="width:70px;" />
+        <input type="number" class="cell-input mono" name="mult" min="1" placeholder="auto" title="Unidades por caixa. Deixe vazio para usar o valor da base / TOTVS" style="width:70px;" />
         <button type="submit" class="btn btn-xs btn-primary">Salvar</button>
         <label class="link-scope" style="grid-column:1/-1;">
           <input type="checkbox" name="onlyClient" checked /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)})
@@ -281,7 +281,7 @@ export class TriageTableController {
         codItem: raw['Cód. Item'],
         descItem: raw['Desc. Item'],
         codes: clean,
-        mult: Math.max(1, Number(mult) || 1)
+        mult: Number(mult) >= 1 ? Math.round(Number(mult)) : null
       });
     };
 
@@ -703,7 +703,10 @@ export class TriageTableController {
         // Célula CBS: código encontrado + atalho para vincular outro quando não cruzou com o TOTVS
         let cbsCell;
         if (!meta.codCBS) {
-          cbsCell = `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
+          // Sem De-Para: se o TOTVS faturou nesta OC um item parecido, o botão já mostra o código provável
+          cbsCell = likely
+            ? `<button type="button" class="btn btn-xs btn-link-cbs has-hint" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Sem De-Para. O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}">${icon('plus')} ${esc(likely.codCBS)}?</button>`
+            : `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
         } else if (!meta.hasTotvs) {
           cbsCell = `
             <div class="cbs-stack"><span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>

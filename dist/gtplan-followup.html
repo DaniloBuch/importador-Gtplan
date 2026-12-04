@@ -2415,6 +2415,25 @@ table.sheet thead th {
   user-select: none;
 }
 
+/* Consultar bases: edição de De-Para */
+.mult-btn {
+  min-width: 42px;
+  padding: 2px 8px;
+  border: 1px dashed #b9c3d6;
+  border-radius: 4px;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mult-btn:hover { border-style: solid; border-color: var(--cbs-azul, #1f6feb); }
+.inline-edit { display: flex; gap: 4px; align-items: center; }
+.row-actions { white-space: nowrap; }
+.row-actions .sub-line { white-space: normal; max-width: 180px; }
+tr.row-editing td { background: #f5f8ff; }
+tr.row-hidden td { color: var(--text-muted, #8a8a8a); text-decoration: line-through; }
+tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: none; }
+.btn.has-warn:not(.btn-primary) { color: var(--cbs-amarelo-700, #8a5a00); border-color: currentColor; }
+
 </style>
 </head>
 <body>
@@ -3698,10 +3717,20 @@ function normalizeOcToken(val) {
   return s;
 }
 
-function extractNumericTokens(text) {
+/**
+ * OCs citadas na "Msg. Nota" do TOTVS (Dasa e outros clientes que não preenchem a coluna OC).
+ * Formatos vistos: "OC 593248", "594464", "OC 594409 - 594406" (várias OCs), "OC 533265 BKP".
+ * Ignora números logo após "NF"/"NOTA" (ex.: "COMPLEMENTO ICMS NF 1800260").
+ */
+function extractOcsFromMsgNota(text) {
   const s = String(text ?? '');
-  const matches = s.match(/\d{5,12}/g);
-  return matches || [];
+  const out = [];
+  for (const m of s.matchAll(/\d{5,12}/g)) {
+    const before = s.slice(Math.max(0, m.index - 8), m.index).toUpperCase();
+    if (/\b(NF|NFE|NOTA)\W*$/.test(before)) continue;
+    if (!out.includes(m[0])) out.push(m[0]);
+  }
+  return out;
 }
 
 /**
@@ -3724,6 +3753,7 @@ function indexTotvsWorkbook(sheets) {
   const byProdOc = new Map();
   const byProdToken = new Map();
   const byOc = new Map();
+  const descByProduto = new Map(); // CBS -> descrição no TOTVS (para o múltiplo "(N)")
 
   for (const row of dadosSimp) {
     const pedido = String(row['Pedido'] ?? '').trim();
@@ -3751,21 +3781,32 @@ function indexTotvsWorkbook(sheets) {
       rupturaRaw: String(row['Ruptura'] ?? '').trim()
     };
 
+    if (produto && parsedRow.descrProdut && !descByProduto.has(produto)) {
+      descByProduto.set(produto, parsedRow.descrProdut);
+    }
+
+    // Índice por OC (para sugerir qual CBS o TOTVS faturou quando a linha não cruza)
+    const addToOc = (ocKey) => {
+      if (!byOc.has(ocKey)) byOc.set(ocKey, []);
+      const list = byOc.get(ocKey);
+      if (!list.includes(parsedRow)) list.push(parsedRow);
+    };
+
+    // 1º a coluna OC (Amil)
     if (produto && oc) {
       const k = `${produto}|${oc}`;
       if (!byProdOc.has(k)) byProdOc.set(k, []);
       byProdOc.get(k).push(parsedRow);
-      // Índice por OC: usado para sugerir qual CBS o TOTVS faturou quando a linha não cruza
-      if (!byOc.has(oc)) byOc.set(oc, []);
-      byOc.get(oc).push(parsedRow);
+      addToOc(oc);
     }
 
-    // Indexa também tokens numéricos da Msg. Nota caso cliente (ex: DASA) não use prefixo 450/400 na coluna OC
+    // 2º as OCs escritas na Msg. Nota (Dasa: coluna OC vazia; pode haver mais de uma OC)
     if (produto && msgNota) {
-      for (const tok of extractNumericTokens(msgNota)) {
+      for (const tok of extractOcsFromMsgNota(msgNota)) {
         const k = `${produto}|${tok}`;
         if (!byProdToken.has(k)) byProdToken.set(k, []);
         byProdToken.get(k).push(parsedRow);
+        addToOc(tok);
       }
     }
   }
@@ -3818,6 +3859,7 @@ function indexTotvsWorkbook(sheets) {
     byProdOc,
     byProdToken,
     byOc,
+    descByProduto,
     ajusteRemessaByNf,
     semContratoByCbs,
     lojasByClienteLoja,
@@ -3829,7 +3871,112 @@ function indexTotvsWorkbook(sheets) {
     }
   };
 }
-function buildDeParaIndex(todasBases = [], customDePara = []) {
+
+/** Chave estável de um item da base todasBases (usada para ocultar/editar itens da base). */
+function baseDeParaKey(entry) {
+  return `${String(entry?.codItem ?? '').trim()}|${pad6(entry?.codCBS)}`;
+}
+
+/** Valor mais frequente de uma lista de números (empate: o que apareceu primeiro). */
+function modeOf(values) {
+  const count = new Map();
+  for (const v of values) count.set(v, (count.get(v) || 0) + 1);
+  let best = null;
+  let bestN = 0;
+  for (const [v, n] of count) {
+    if (n > bestN) {
+      best = v;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Múltiplo escrito na descrição do produto CBS, entre parênteses: "SONDA ... MARK MED (10)" -> 10,
+ * "LANCETA SAFE-T PRO UNO ACCU-CHEK (200)" -> 200, "TORNEIRA ... (100)(CA)" -> 100.
+ * Só vale número puro entre parênteses (usa o último). Números soltos no fim são ignorados
+ * de propósito: costumam ser a referência do item, não a caixaria. "(24MIN)" também é ignorado.
+ */
+function multFromDescription(desc) {
+  const all = [...String(desc ?? '').matchAll(/\(\s*(\d{1,5})\s*\)/g)];
+  if (!all.length) return null;
+  const n = Number(all[all.length - 1][1]);
+  return n >= 1 ? n : null;
+}
+
+/**
+ * Múltiplo (caixaria) é uma propriedade do CÓDIGO CBS, não de cada vínculo.
+ * Ordem de decisão:
+ *   1. valor definido pelo usuário para o CBS (cbsMult)
+ *   2. planilha todasBases (valor mais frequente)
+ *   3. "(N)" no fim da descrição do produto CBS (planilha ou TOTVS)
+ *   4. vínculos manuais (valor mais frequente)
+ *   5. nenhum → na linha usa o "(N)" da descrição do TOTVS ou a "Qntd Embalagem"
+ * Assim um vínculo cadastrado por engano com múltiplo errado não "vence" a base.
+ * Quando planilha, descrição e vínculos discordam, o CBS fica marcado como divergente.
+ *
+ * @param {Map<string,string>|Object} [extraDescByCbs] descrições extras por CBS (ex.: do TOTVS)
+ * @returns {Map<string, {mult:number|null, source:string, values:number[], conflict:boolean, descMult:number|null}>}
+ */
+function resolveCbsMultipliers(todasBases = [], customDePara = [], cbsMult = {}, extraDescByCbs = null) {
+  const fromBase = new Map();
+  const fromCustom = new Map();
+  const descByCbs = new Map();
+  const push = (map, e) => {
+    const cbs = pad6(e?.codCBS);
+    const m = Number(e?.mult);
+    if (!cbs || !Number.isFinite(m) || m < 1) return;
+    if (!map.has(cbs)) map.set(cbs, []);
+    map.get(cbs).push(Math.round(m));
+  };
+  for (const b of todasBases) {
+    push(fromBase, b);
+    const cbs = pad6(b?.codCBS);
+    if (cbs && b.descCBS && !descByCbs.has(cbs)) descByCbs.set(cbs, b.descCBS);
+  }
+  for (const c of customDePara) push(fromCustom, c);
+  const extra = extraDescByCbs instanceof Map ? extraDescByCbs : new Map(Object.entries(extraDescByCbs || {}));
+  for (const [cbs, d] of extra) if (d && !descByCbs.has(pad6(cbs))) descByCbs.set(pad6(cbs), d);
+
+  const all = new Set([
+    ...fromBase.keys(),
+    ...fromCustom.keys(),
+    ...Object.keys(cbsMult || {}).map(pad6),
+    ...[...descByCbs.keys()].filter((c) => multFromDescription(descByCbs.get(c)) != null)
+  ]);
+  const out = new Map();
+  for (const cbs of all) {
+    const baseVals = fromBase.get(cbs) || [];
+    const customVals = fromCustom.get(cbs) || [];
+    const descMult = multFromDescription(descByCbs.get(cbs));
+    const values = [...new Set([...baseVals, ...(descMult != null ? [descMult] : []), ...customVals])];
+    const override = Number(cbsMult?.[cbs]);
+    let mult = null;
+    let source = '';
+    if (Number.isFinite(override) && override >= 1) {
+      mult = Math.round(override);
+      source = 'definido';
+    } else if (baseVals.length) {
+      mult = modeOf(baseVals);
+      source = 'todasBases';
+    } else if (descMult != null) {
+      mult = descMult;
+      source = 'descricao';
+    } else if (customVals.length) {
+      mult = modeOf(customVals);
+      source = 'manual';
+    }
+    // Se o usuário já definiu o múltiplo do CBS, a divergência está resolvida
+    out.set(cbs, { mult, source, values, descMult, conflict: values.length > 1 && source !== 'definido' });
+  }
+  return out;
+}
+function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult = {}, hiddenBase = [], totvsDescByCbs = null } = {}) {
+  // Itens da base que o usuário excluiu/substituiu em "Consultar bases"
+  const hidden = new Set(hiddenBase);
+  const visibleBase = hidden.size ? todasBases.filter((b) => !hidden.has(baseDeParaKey(b))) : todasBases;
+  const multByCbs = resolveCbsMultipliers(visibleBase, customDePara, cbsMult, totvsDescByCbs);
   const byClientItem = new Map(); // codCliente|codItem -> item
   const byConcat = new Map();     // codItem+descItem -> item[]
   const byCodItem = new Map();    // codItem -> item[]
@@ -3846,7 +3993,8 @@ function buildDeParaIndex(todasBases = [], customDePara = []) {
       normDesc: normalizeText(entry.descItem),
       codCBS,
       descCBS: String(entry.descCBS ?? '').trim(),
-      mult: Math.max(1, Number(entry.mult) || 1),
+      // Múltiplo vem do CÓDIGO CBS (mesmo valor em todos os vínculos); null = usar TOTVS
+      mult: multByCbs.get(codCBS)?.mult ?? null,
       codCliente: entry.codCliente ? String(entry.codCliente).trim() : ''
     };
     validCbsSet.add(codCBS);
@@ -3876,11 +4024,11 @@ function buildDeParaIndex(todasBases = [], customDePara = []) {
     }
   };
 
-  for (const b of todasBases) registerBase(b);
+  for (const b of visibleBase) registerBase(b);
   // Custom De-Para do usuário sobrescreve/prioriza
   for (const c of customDePara) registerBase(c);
 
-  return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet };
+  return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
 }
 function buildHospitalIndex(hospitais = [], customRules = {}) {
   const byClientLoja = new Map();
@@ -3968,16 +4116,65 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
   return { sla: Math.max(1, sla + extraSla), uf, shortForaLtObs };
 }
 
-/** Semelhança simples entre descrições: fração de palavras (3+ letras ou números) em comum. 0..1 */
+// Tamanhos que decidem o item (fralda M x G, luva P x M...): mantidos mesmo com 1-2 letras
+const SIZE_TOKENS = new Set(['pp', 'p', 'm', 'g', 'gg', 'eg', 'xg', 'xgg']);
+// Palavras que aparecem em quase toda descrição e não ajudam a diferenciar
+const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'und', 'un', 'unid', 'unidade', 'pct', 'cx', 'caixa', 'rolo', 'rl']);
+
+/** Quebra a descrição em termos comparáveis. Exportado para testes. */
+function descTokens(text) {
+  let s = String(text ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  // "c/po" -> "com po" e "s/po" -> "sem po" (luva com pó x sem pó)
+  s = s.replace(/\bc\//g, ' com ').replace(/\bs\//g, ' sem ');
+  // medidas "08cmx15m" -> "08cm x 15m"
+  s = s.replace(/x(?=\d)/g, ' x ');
+  const UNIT = { cm: 'cm', mm: 'mm', m: 'm', mt: 'm', mts: 'm', ml: 'ml', l: 'l', lt: 'l', lts: 'l', g: 'g', gr: 'g', kg: 'kg' };
+  const out = [];
+  // número (com decimal e unidade opcionais) ou palavra
+  const re = /(\d+(?:[.,]\d+)?)\s*(cm|mm|mts|mt|ml|m|lts|lt|l|kg|gr|g)?(?![a-z])|[a-z]+/g;
+  for (const m of s.matchAll(re)) {
+    if (m[1] !== undefined) {
+      const raw = m[1].replace(',', '.');
+      if (/^\d{6,}$/.test(raw)) continue; // referência / código do fornecedor (ex.: -10280983)
+      const n = String(Number(raw)); // "08" = "8", "6,5" = "6.5"
+      out.push({ t: m[2] ? `${n}${UNIT[m[2]]}` : n, num: true });
+      continue;
+    }
+    const w = m[0];
+    if (STOP_WORDS.has(w)) continue;
+    if (w.length >= 3 || SIZE_TOKENS.has(w)) out.push({ t: w, num: false, size: SIZE_TOKENS.has(w) });
+  }
+  // sem repetidos
+  const seen = new Set();
+  return out.filter((x) => (seen.has(x.t) ? false : seen.add(x.t)));
+}
+
+/**
+ * Semelhança entre descrições (0..1): termos em comum ponderados pela descrição mais curta.
+ * Números e tamanhos valem mais (diferenciam "sonda n 16" de "sonda n 18");
+ * abreviações contam parcialmente ("desc" ~ "descartavel", "gastr" ~ "gastrica").
+ */
 function descSimilarity(a, b) {
-  const words = (s) =>
-    new Set(normalizeText(s).split(' ').filter((w) => w.length >= 3 || /^\d+$/.test(w)));
-  const wa = words(a);
-  const wb = words(b);
-  if (!wa.size || !wb.size) return 0;
-  let common = 0;
-  for (const w of wa) if (wb.has(w)) common++;
-  return common / Math.min(wa.size, wb.size);
+  const ta = descTokens(a);
+  const tb = descTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const weight = (x) => (x.num || x.size ? 1.5 : 1);
+  const total = (list) => list.reduce((s, x) => s + weight(x), 0);
+  const bSet = new Set(tb.map((x) => x.t));
+  const bWords = tb.filter((x) => !x.num && x.t.length >= 3).map((x) => x.t);
+  let hit = 0;
+  for (const x of ta) {
+    if (bSet.has(x.t)) {
+      hit += weight(x);
+    } else if (!x.num && x.t.length >= 3) {
+      // abreviação: um começa com o outro (mínimo 3 letras)
+      if (bWords.some((w) => w.startsWith(x.t) || x.t.startsWith(w))) hit += 0.75;
+    }
+  }
+  return Math.min(1, hit / Math.min(total(ta), total(tb)));
 }
 
 function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
@@ -3990,7 +4187,13 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
   // Ordem de candidatos De-Para
   const clientScoped = (codItem && deParaIdx.byClientItem.get(`${codCliente}|${codItem}`)) || [];
   const concatMatches = codItem && normDesc ? (deParaIdx.byConcat.get(`${codItem}|${normDesc}`) || []) : [];
-  const codItemMatches = codItem ? (deParaIdx.byCodItem.get(codItem) || []) : [];
+  // Só pelo código: códigos curtos se repetem entre clientes (ex.: Dasa 3670 = luva, outro cliente 3670 = malha).
+  // Aceita só se a descrição for parecida (ou se a base não tiver descrição para comparar).
+  const codItemMatches = codItem
+    ? (deParaIdx.byCodItem.get(codItem) || []).filter(
+        (m) => !m.descItem || !descItem || m.normDesc === normDesc || descSimilarity(descItem, m.descItem) >= 0.3
+      )
+    : [];
   const descMatches = normDesc ? (deParaIdx.byDesc.get(normDesc) || []) : [];
 
   let primaryItem =
@@ -4092,7 +4295,7 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
   return {
     primaryItem,
     codCBS: primaryItem?.codCBS || (totvsRow?.produto && deParaIdx.validCbsSet.has(totvsRow.produto) ? totvsRow.produto : ''),
-    multiplicador: primaryItem?.mult || totvsRow?.qntdEmbalagem || 1,
+    multiplicador: primaryItem?.mult || multFromDescription(totvsRow?.descrProdut) || totvsRow?.qntdEmbalagem || 1,
     totvsRow,
     matchedOc,
     candidateCbs,
@@ -4422,7 +4625,8 @@ const DB_VERSION = 1;
 const STORE_NAME = 'kv_store';
 const STATE_KEY = 'app_config_v1';
 
-/** Identificador único para registros (vínculos De-Para etc.). */function newId() {
+/** Identificador único para registros (vínculos De-Para etc.). */
+function newId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   // Fallback (contexto sem randomUUID): UUID v4 com Math.random
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -4431,7 +4635,8 @@ const STATE_KEY = 'app_config_v1';
   });
 }
 
-/** Garante que todo vínculo De-Para tenha id (necessário para sincronizar com a nuvem). */function ensureDeParaIds(list) {
+/** Garante que todo vínculo De-Para tenha id (necessário para sincronizar com a nuvem). */
+function ensureDeParaIds(list) {
   return (list || []).map((d) => (d.id ? d : { ...d, id: newId() }));
 }
 
@@ -4440,7 +4645,8 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
 
 /**
  * Frases podem vir como texto puro (seed) ou objeto { frase, slug }. Normaliza sempre para objeto.
- */function normalizeFrases(list) {
+ */
+function normalizeFrases(list) {
   const out = [];
   const seen = new Set();
   for (const f of list || []) {
@@ -4450,7 +4656,8 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
     out.push({ frase, descSimples: frase, slug: (typeof f === 'object' && f?.slug) || '' });
   }
   return out;
-}function createDefaultConfig(seedData) {
+}
+function createDefaultConfig(seedData) {
   return {
     version: 1,
     basesImportedAt: null, // preenchido só quando o usuário importa bases novas (XLSM / CSV de motivos)
@@ -4461,7 +4668,9 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
     motivos: seedData.motivos || [],
     leadtimeUF: seedData.leadtimeUF || { SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2 },
     // Dados personalizáveis pelo usuário (futuro Banco de Dados)
-    customDePara: [],       // [{ codCliente, codItem, descItem, codCBS, mult }]
+    customDePara: [],       // [{ id, codCliente, codItem, descItem, codCBS, mult }]
+    cbsMult: {},            // { [codCBS]: múltiplo } definido pelo usuário (vale para todos os vínculos do CBS)
+    deParaHidden: [],       // chaves 'codItem|codCBS' de itens da todasBases excluídos/substituídos pelo usuário
     motiveOverrides: {},    // { [codCliente]: { [slug]: codigo } }
     holidays: [],           // ['2026-11-20', '2026-12-25']
     clientRules: {
@@ -4470,7 +4679,8 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
       byEstab: {}
     }
   };
-}class MemoryRepository {
+}
+class MemoryRepository {
   constructor(seedData) {
     this.seedData = seedData;
     this.state = createDefaultConfig(seedData);
@@ -4486,7 +4696,8 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
     this.state = createDefaultConfig(this.seedData);
     return this.state;
   }
-}class IndexedDbRepository {
+}
+class IndexedDbRepository {
   constructor(seedData) {
     this.seedData = seedData;
     this.dbPromise = null;
@@ -4600,7 +4811,7 @@ const LS_CLOUD = 'gtplan_cloud_cfg';
 const LS_SESSION = 'gtplan_cloud_session';
 
 /** Chaves de configuração sincronizadas (além dos vínculos De-Para). */
-const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules'];
+const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden'];
 
 function lsGet(key) {
   try {
@@ -4638,7 +4849,7 @@ function deParaToDb(d) {
     cod_item: String(d.codItem || ''),
     desc_item: String(d.descItem || ''),
     cod_cbs: String(d.codCBS || ''),
-    mult: Math.max(1, Number(d.mult) || 1)
+    mult: Number(d.mult) >= 1 ? Math.round(Number(d.mult)) : null // null = automático (planilha/TOTVS)
   };
 }
 function deParaFromDb(r) {
@@ -4648,7 +4859,7 @@ function deParaFromDb(r) {
     codItem: r.cod_item || '',
     descItem: r.desc_item || '',
     codCBS: r.cod_cbs || '',
-    mult: Math.max(1, Number(r.mult) || 1),
+    mult: Number(r.mult) >= 1 ? Math.round(Number(r.mult)) : null,
     createdAt: r.created_at || ''
   };
 }
@@ -5363,7 +5574,7 @@ class TriageTableController {
       <form class="floating-popover-foot link-form" data-link-form>
         <label class="field-label" style="grid-column:1/-1;">Ou digite um ou mais códigos CBS (separados por vírgula)</label>
         <input type="text" class="cell-input mono" name="codes" placeholder="Ex.: 000445, 005958" />
-        <input type="number" class="cell-input mono" name="mult" min="1" value="1" title="Unidades por caixa" style="width:70px;" />
+        <input type="number" class="cell-input mono" name="mult" min="1" placeholder="auto" title="Unidades por caixa. Deixe vazio para usar o valor da base / TOTVS" style="width:70px;" />
         <button type="submit" class="btn btn-xs btn-primary">Salvar</button>
         <label class="link-scope" style="grid-column:1/-1;">
           <input type="checkbox" name="onlyClient" checked /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)})
@@ -5387,7 +5598,7 @@ class TriageTableController {
         codItem: raw['Cód. Item'],
         descItem: raw['Desc. Item'],
         codes: clean,
-        mult: Math.max(1, Number(mult) || 1)
+        mult: Number(mult) >= 1 ? Math.round(Number(mult)) : null
       });
     };
 
@@ -5809,7 +6020,10 @@ class TriageTableController {
         // Célula CBS: código encontrado + atalho para vincular outro quando não cruzou com o TOTVS
         let cbsCell;
         if (!meta.codCBS) {
-          cbsCell = `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
+          // Sem De-Para: se o TOTVS faturou nesta OC um item parecido, o botão já mostra o código provável
+          cbsCell = likely
+            ? `<button type="button" class="btn btn-xs btn-link-cbs has-hint" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Sem De-Para. O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}">${icon('plus')} ${esc(likely.codCBS)}?</button>`
+            : `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
         } else if (!meta.hasTotvs) {
           cbsCell = `
             <div class="cbs-stack"><span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>
@@ -5899,6 +6113,8 @@ const { AdminModalController } = (() => {
 
 
 
+
+
 function esc(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -5920,6 +6136,7 @@ class AdminModalController {
     onConfigChanged,
     onResetConfig,
     showToast,
+    getTotvsDescByCbs,
     cloud
   }) {
     this.backdropEl = backdropEl;
@@ -5934,6 +6151,7 @@ class AdminModalController {
     this.onResetConfig = onResetConfig;
     this.showToast = showToast;
     this.cloud = cloud || null;
+    this.getTotvsDescByCbs = getTotvsDescByCbs || null;
 
     this.activeTab = 'motives';
     this.prefillDePara = null;
@@ -5944,6 +6162,9 @@ class AdminModalController {
     this.explorerSearch = '';
     this.explorerClientFilter = '';
     this.explorerPage = 1;
+    this.explorerItemFilter = 'all'; // all | manual | conflict | hidden
+    this.editingDeParaKey = null;
+    this.editingMultCbs = null;
 
     this._bindEvents();
   }
@@ -5962,6 +6183,11 @@ class AdminModalController {
   }
 
   open(tab = 'motives', prefillDePara = null) {
+    // Configurações ainda carregando (ex.: buscando da nuvem logo após abrir a página)
+    if (!this.getConfig()) {
+      this.showToast('Carregando configurações… tente de novo em um instante.');
+      return;
+    }
     this.activeTab = tab;
     this.prefillDePara = prefillDePara;
     this.backdropEl.classList.remove('hidden');
@@ -6297,6 +6523,7 @@ class AdminModalController {
   _renderDeParaFrasesTab() {
     const config = this.getConfig();
     const customDePara = config.customDePara || [];
+    const multInfo = this._multInfo(config);
     const frases = config.frases || [];
     const pre = this.prefillDePara || {};
 
@@ -6328,22 +6555,22 @@ class AdminModalController {
 
           </div>
           <div class="form-field">
-            <label>Unidades por caixa</label>
-            <input name="mult" type="number" min="1" value="1" />
+            <label>Unidades por caixa (vazio = automático)</label>
+            <input name="mult" type="number" min="1" placeholder="auto" />
           </div>
           <button type="submit" class="btn btn-primary">+ Salvar vínculo</button>
         </form>
 
         <div style="margin-top:8px;max-height:180px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
           <table class="triage-table">
-            <thead><tr><th>Cliente</th><th>Cód. Item</th><th>Desc. Item</th><th>CBS</th><th>Mult.</th><th></th></tr></thead>
+            <thead><tr><th>Cliente</th><th>Cód. Item</th><th>Desc. Item</th><th>CBS</th><th title="Unidades por caixa. Vale para o código CBS inteiro">Mult. do CBS</th><th></th></tr></thead>
             <tbody>
               ${
                 customDePara.length === 0
                   ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
                   : customDePara
                       .map(
-                        (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td class="mono">${d.mult}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
+                        (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td>${this._multCellHtml(String(d.codCBS).padStart(6, '0'), multInfo)}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
                       )
                       .join('')
               }
@@ -6398,7 +6625,7 @@ class AdminModalController {
         codCliente: String(fd.get('codCliente') || '').trim(),
         codItem: String(fd.get('codItem') || '').trim(),
         descItem: String(fd.get('descItem') || '').trim(),
-        mult: Math.max(1, Number(fd.get('mult')) || 1)
+        mult: Number(fd.get('mult')) >= 1 ? Math.round(Number(fd.get('mult'))) : null
       };
       let added = 0;
       for (const codCBS of codes) {
@@ -6412,6 +6639,12 @@ class AdminModalController {
       this.prefillDePara = null;
       await this.onConfigChanged(config, true);
       this.showToast(added ? `${added} vínculo(s) salvo(s) e lote recalculado.` : 'Esses vínculos já existiam.');
+      this.render();
+    });
+
+    this._bindMultEditing(config, async (msg) => {
+      await this.onConfigChanged(config, true);
+      if (msg) this.showToast(msg, 'success');
       this.render();
     });
 
@@ -6440,6 +6673,102 @@ class AdminModalController {
         config.frases.splice(Number(btn.dataset.delFrase), 1);
         await this.onConfigChanged(config, false);
         this.render();
+      });
+    });
+  }
+
+  // ---------- Múltiplo por código CBS (usado em "Vínculos de itens e frases" e em "Consultar bases") ----------
+
+  /** Múltiplo efetivo de cada CBS, com a mesma regra do motor (inclui "(N)" das descrições do TOTVS). */
+  _multInfo(config) {
+    const hidden = new Set(config.deParaHidden || []);
+    const visibleBase = (config.todasBases || []).filter((b) => !hidden.has(baseDeParaKey(b)));
+    return resolveCbsMultipliers(visibleBase, config.customDePara || [], config.cbsMult || {}, this.getTotvsDescByCbs?.() || null);
+  }
+
+  _multCellHtml(cbs, multInfo) {
+    const info = multInfo.get(cbs) || { mult: null, source: '', values: [], conflict: false };
+    if (this.editingMultCbs === cbs) {
+      return `
+        <div class="inline-edit">
+          <input type="number" min="1" class="cell-input mono" data-mult-input value="${esc(info.mult ?? '')}" style="width:70px;" />
+          <button type="button" class="btn btn-xs btn-primary" data-mult-save="${esc(cbs)}">OK</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-mult-cancel>×</button>
+        </div>
+        <div class="sub-line">Muda para todos os itens com CBS ${esc(cbs)}</div>`;
+    }
+    const srcLabel =
+      {
+        definido: 'definido por você',
+        todasBases: 'da planilha',
+        descricao: `da descrição (${esc(info.descMult)})`,
+        manual: 'dos vínculos manuais'
+      }[info.source] || 'usa TOTVS';
+    return `
+      <button type="button" class="mult-btn mono" data-mult-edit="${esc(cbs)}" title="Clique para definir o múltiplo deste CBS (vale para todos os itens)">${info.mult ?? '—'}</button>
+      <div class="sub-line">${srcLabel}</div>
+      ${
+        info.conflict
+          ? `<span class="chip chip-warn" title="Valores encontrados para este CBS (planilha, descrição e vínculos): ${esc(info.values.join(', '))}. Está valendo ${esc(info.mult ?? '—')}. Clique no número para confirmar o certo.">Divergente: ${esc(info.values.join(' / '))}</span>`
+          : ''
+      }
+      ${info.source === 'definido' ? `<button type="button" class="btn btn-xs btn-ghost" data-mult-clear="${esc(cbs)}" title="Voltar ao valor automático">automático</button>` : ''}`;
+  }
+
+  _bindMultEditing(config, saveAndRender) {
+    const pad = (c) => {
+      const s = String(c ?? '').replace(/\D/g, '');
+      return s ? s.padStart(6, '0') : '';
+    };
+    this.bodyEl.querySelectorAll('[data-mult-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingMultCbs = btn.dataset.multEdit;
+        this.render();
+        const input = this.bodyEl.querySelector('[data-mult-input]');
+        input?.focus();
+        input?.select();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-mult-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingMultCbs = null;
+        this.render();
+      });
+    });
+
+    const saveMult = async (cbs, input) => {
+      const n = Math.round(Number(input?.value));
+      if (!Number.isFinite(n) || n < 1) {
+        this.showToast('Informe um múltiplo inteiro, 1 ou maior.', 'error');
+        return;
+      }
+      config.cbsMult = { ...(config.cbsMult || {}), [cbs]: n };
+      // Valores antigos dos vínculos manuais desse CBS deixam de existir (evita nova divergência)
+      for (const d of config.customDePara || []) if (pad(d.codCBS) === cbs) d.mult = null;
+      this.editingMultCbs = null;
+      await saveAndRender(`Múltiplo do CBS ${cbs} definido como ${n} (vale para todos os itens com esse código).`);
+    };
+    this.bodyEl.querySelectorAll('[data-mult-save]').forEach((btn) => {
+      btn.addEventListener('click', () => saveMult(btn.dataset.multSave, btn.parentElement.querySelector('[data-mult-input]')));
+    });
+    this.bodyEl.querySelectorAll('[data-mult-input]').forEach((input) => {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') saveMult(this.editingMultCbs, input);
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          this.editingMultCbs = null;
+          this.render();
+        }
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-mult-clear]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const next = { ...(config.cbsMult || {}) };
+        delete next[btn.dataset.multClear];
+        config.cbsMult = next;
+        await saveAndRender(`Múltiplo do CBS ${btn.dataset.multClear} voltou a ser automático.`);
       });
     });
   }
@@ -6737,9 +7066,22 @@ class AdminModalController {
 
   _renderExplorerTab() {
     const config = this.getConfig();
-    const customItems = (config.customDePara || []).map((d) => ({ ...d, source: 'Customizado' }));
-    const baseItems = (config.todasBases || []).map((b) => ({ ...b, source: 'todasBases' }));
-    const allItems = [...customItems, ...baseItems];
+    const hiddenSet = new Set(config.deParaHidden || []);
+    const customItems = (config.customDePara || []).map((d) => ({ ...d, source: 'Manual', key: `c:${d.id}` }));
+    const baseItems = (config.todasBases || []).map((b) => {
+      const bk = baseDeParaKey(b);
+      return { ...b, source: 'todasBases', baseKey: bk, key: `b:${bk}`, hidden: hiddenSet.has(bk) };
+    });
+    const visibleBase = baseItems.filter((b) => !b.hidden);
+    const allItems = [...customItems, ...visibleBase];
+    // Múltiplo efetivo de cada CBS (mesma regra do motor) e quais têm valores divergentes
+    const multInfo = this._multInfo(config);
+    const pad = (c) => {
+      const s = String(c ?? '').replace(/\D/g, '');
+      return s ? s.padStart(6, '0') : '';
+    };
+    const conflictCount = [...multInfo.values()].filter((i) => i.conflict).length;
+    const hiddenCount = baseItems.length - visibleBase.length;
 
     const motivos = config.motivos || [];
     const hospitais = config.hospitais || [];
@@ -6759,22 +7101,64 @@ class AdminModalController {
     let renderRowHtml = () => '';
 
     if (this.explorerSubTab === 'itens') {
-      rows = allItems.filter((it) => {
+      const f = this.explorerItemFilter;
+      const pool =
+        f === 'hidden'
+          ? baseItems.filter((b) => b.hidden)
+          : f === 'manual'
+            ? customItems
+            : f === 'conflict'
+              ? allItems.filter((it) => multInfo.get(pad(it.codCBS))?.conflict)
+              : allItems;
+      rows = pool.filter((it) => {
         if (!q) return true;
         return `${it.codCliente || ''} ${it.codSap || ''} ${it.codItem || ''} ${it.descItem || ''} ${it.codCBS || ''} ${it.descCBS || ''}`
           .toLowerCase()
           .includes(q);
       });
-      columnsHtml = '<th>Origem</th><th>Cliente</th><th>Cód. GTplan / SAP</th><th>Desc. Item</th><th>Cód. CBS</th><th>Mult.</th>';
-      renderRowHtml = (it) => `
-        <tr>
-          <td><span class="chip ${it.source === 'Customizado' ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span></td>
-          <td class="mono">${esc(it.codCliente || 'Todos')}</td>
-          <td class="mono"><strong>${esc(it.codItem)}</strong>${it.codSap ? `<div class="sub-line">SAP: ${esc(it.codSap)}</div>` : ''}</td>
-          <td>${esc(it.descItem)}${it.descCBS ? `<div class="sub-line">CBS: ${esc(it.descCBS)}</div>` : ''}</td>
-          <td class="mono"><strong>${esc(it.codCBS)}</strong></td>
-          <td class="mono">${it.mult ?? 1}</td>
-        </tr>`;
+      if (f === 'conflict') rows.sort((a, b) => pad(a.codCBS).localeCompare(pad(b.codCBS)));
+      columnsHtml =
+        '<th>Origem</th><th>Cliente</th><th>Cód. GTplan / SAP</th><th>Desc. Item</th><th>Cód. CBS</th><th title="Unidades por caixa. Vale para o código CBS inteiro">Mult. do CBS</th><th></th>';
+
+      const multCell = (it) => this._multCellHtml(pad(it.codCBS), multInfo);
+
+      renderRowHtml = (it) => {
+        const editing = this.editingDeParaKey === it.key;
+        const isManual = it.source === 'Manual';
+        if (editing) {
+          return `
+            <tr class="row-editing" data-key="${esc(it.key)}">
+              <td><span class="chip ${isManual ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span></td>
+              <td><input class="cell-input mono" data-ed="codCliente" value="${esc(it.codCliente || '')}" placeholder="Todos" style="width:70px;" /></td>
+              <td><input class="cell-input mono" data-ed="codItem" value="${esc(it.codItem || '')}" style="width:100px;" /></td>
+              <td><input class="cell-input" data-ed="descItem" value="${esc(it.descItem || '')}" /></td>
+              <td><input class="cell-input mono" data-ed="codCBS" value="${esc(pad(it.codCBS))}" style="width:90px;" /></td>
+              <td>${multCell(it)}</td>
+              <td class="row-actions">
+                <button type="button" class="btn btn-xs btn-primary" data-ed-save="${esc(it.key)}">Salvar</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-ed-cancel>Cancelar</button>
+                ${isManual ? '' : '<div class="sub-line">Salvar cria uma cópia manual e tira a original da planilha de uso.</div>'}
+              </td>
+            </tr>`;
+        }
+        return `
+          <tr data-key="${esc(it.key)}" class="${it.hidden ? 'row-hidden' : ''}">
+            <td><span class="chip ${isManual ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span>${it.hidden ? '<div class="sub-line">excluído</div>' : ''}</td>
+            <td class="mono">${esc(it.codCliente || 'Todos')}</td>
+            <td class="mono"><strong>${esc(it.codItem)}</strong>${it.codSap ? `<div class="sub-line">SAP: ${esc(it.codSap)}</div>` : ''}</td>
+            <td>${esc(it.descItem)}${it.descCBS ? `<div class="sub-line">CBS: ${esc(it.descCBS)}</div>` : ''}</td>
+            <td class="mono"><strong>${esc(pad(it.codCBS))}</strong></td>
+            <td>${it.hidden ? `<span class="mono">${esc(it.mult ?? '—')}</span>` : multCell(it)}</td>
+            <td class="row-actions">
+              ${
+                it.hidden
+                  ? `<button type="button" class="btn btn-xs" data-ed-restore="${esc(it.baseKey)}">Restaurar</button>`
+                  : `<button type="button" class="btn btn-xs" data-ed-edit="${esc(it.key)}">Editar</button>
+                     <button type="button" class="btn btn-xs btn-danger-ghost" data-ed-del="${esc(it.key)}">Excluir</button>`
+              }
+            </td>
+          </tr>`;
+      };
     } else if (this.explorerSubTab === 'motivos') {
       rows = motivos.filter((m) => {
         if (this.explorerClientFilter && m.codCliente !== this.explorerClientFilter) return false;
@@ -6834,6 +7218,22 @@ class AdminModalController {
         </select>`
       : '';
 
+    const itemFilterBtn = (key, label, n, cls = '') =>
+      `<button type="button" class="btn btn-xs ${this.explorerItemFilter === key ? 'btn-primary' : 'btn-ghost'} ${cls}" data-item-filter="${key}">${label}${
+        n !== undefined ? ` (${n.toLocaleString('pt-BR')})` : ''
+      }</button>`;
+    const itemFilters =
+      this.explorerSubTab === 'itens'
+        ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <span class="sub-line">Mostrar:</span>
+            ${itemFilterBtn('all', 'Todos', allItems.length)}
+            ${itemFilterBtn('manual', 'Vínculos manuais', customItems.length)}
+            ${itemFilterBtn('conflict', 'Múltiplo divergente', conflictCount, conflictCount ? 'has-warn' : '')}
+            ${itemFilterBtn('hidden', 'Excluídos da planilha', hiddenCount)}
+            <span class="sub-line" style="margin-left:auto;">O múltiplo pertence ao código CBS: mudar em uma linha muda em todas com o mesmo CBS.</span>
+          </div>`
+        : '';
+
     const ufSummary = this.explorerSubTab === 'hospitais'
       ? `<div class="chip-stack"><strong>Leadtime padrão por UF:</strong> ${leadtimeEntries.map(([uf, s]) => `<span class="chip chip-neutral mono">${esc(uf)}: ${s}d</span>`).join('')}</div>`
       : '';
@@ -6847,6 +7247,7 @@ class AdminModalController {
       </div>
 
       ${ufSummary}
+      ${itemFilters}
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
         <input type="text" id="exp-search" class="cell-input" style="flex:1;min-width:220px;" value="${esc(this.explorerSearch)}" placeholder="Pesquisar na base selecionada..." />
@@ -6860,7 +7261,7 @@ class AdminModalController {
           <tbody>
             ${
               pageRows.length === 0
-                ? '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
+                ? '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
           </tbody>
@@ -6877,9 +7278,109 @@ class AdminModalController {
       </div>
     `;
 
+    // ---- Edição dos itens De-Para direto na consulta ----
+    const saveAndRender = async (msg) => {
+      await this.onConfigChanged(config, true);
+      if (msg) this.showToast(msg, 'success');
+      this.render();
+    };
+    const findItem = (key) => [...customItems, ...baseItems].find((it) => it.key === key);
+
+    this.bodyEl.querySelectorAll('[data-item-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.explorerItemFilter = btn.dataset.itemFilter;
+        this.explorerPage = 1;
+        this.editingDeParaKey = null;
+        this.editingMultCbs = null;
+        this.render();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingDeParaKey = btn.dataset.edEdit;
+        this.editingMultCbs = null;
+        this.render();
+        this.bodyEl.querySelector('.row-editing [data-ed="codCBS"]')?.focus();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingDeParaKey = null;
+        this.render();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-save]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const it = findItem(btn.dataset.edSave);
+        const tr = btn.closest('tr');
+        if (!it || !tr) return;
+        const val = (k) => String(tr.querySelector(`[data-ed="${k}"]`)?.value ?? '').trim();
+        const next = {
+          codCliente: val('codCliente'),
+          codItem: val('codItem'),
+          descItem: val('descItem'),
+          codCBS: pad(val('codCBS'))
+        };
+        if (!next.codItem || !next.codCBS) {
+          this.showToast('Cód. GTplan e Cód. CBS são obrigatórios.', 'error');
+          return;
+        }
+        const changed =
+          next.codCliente !== (it.codCliente || '') ||
+          next.codItem !== String(it.codItem || '') ||
+          next.descItem !== String(it.descItem || '') ||
+          next.codCBS !== pad(it.codCBS);
+        this.editingDeParaKey = null;
+        if (!changed) {
+          this.render();
+          return;
+        }
+        if (it.source === 'Manual') {
+          const target = config.customDePara.find((d) => d.id === it.id);
+          // mult null: o múltiplo vem do CBS (planilha / definido por você / TOTVS)
+          if (target) Object.assign(target, next, { mult: null, updatedAt: new Date().toISOString() });
+        } else {
+          // Item da planilha: tira o original de uso e grava a versão corrigida como vínculo manual
+          config.deParaHidden = [...new Set([...(config.deParaHidden || []), it.baseKey])];
+          config.customDePara.push({ id: newId(), ...next, mult: null, createdAt: new Date().toISOString() });
+        }
+        await saveAndRender('Vínculo atualizado e lote recalculado.');
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const it = findItem(btn.dataset.edDel);
+        if (!it) return;
+        const label = `${it.codItem} → ${pad(it.codCBS)}`;
+        if (it.source === 'Manual') {
+          if (!window.confirm(`Excluir o vínculo manual ${label}?`)) return;
+          config.customDePara = config.customDePara.filter((d) => d.id !== it.id);
+        } else {
+          if (!window.confirm(`Deixar de usar o item da planilha ${label}?\n\nEle não é apagado da planilha: fica em "Excluídos da planilha" e pode ser restaurado.`)) return;
+          config.deParaHidden = [...new Set([...(config.deParaHidden || []), it.baseKey])];
+        }
+        await saveAndRender(`Vínculo ${label} excluído.`);
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-restore]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        config.deParaHidden = (config.deParaHidden || []).filter((k) => k !== btn.dataset.edRestore);
+        await saveAndRender('Item da planilha restaurado.');
+      });
+    });
+
+    this._bindMultEditing(config, saveAndRender);
+
     this.bodyEl.querySelectorAll('[data-exp-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.explorerSubTab = btn.dataset.expSub;
+        this.editingDeParaKey = null;
+        this.editingMultCbs = null;
         this.explorerPage = 1;
         this.explorerSearch = '';
         this.render();
@@ -7061,7 +7562,12 @@ function rebuildIndexes() {
     motiveSlugMap: cfg.motiveSlugMap,
     overrides: cfg.motiveOverrides || {}
   });
-  state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara);
+  state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara, {
+    cbsMult: cfg.cbsMult || {},
+    hiddenBase: cfg.deParaHidden || [],
+    // descrições do TOTVS: múltiplo "(N)" para CBS que não estão na planilha
+    totvsDescByCbs: state.totvsIdx?.descByProduto || null
+  });
   state.hospitalIdx = buildHospitalIndex(cfg.hospitais, cfg.clientRules);
 }
 
@@ -7267,9 +7773,18 @@ const tableCtrl = new TriageTableController({
     rebuildIndexes();
     reprocessRows({ preserveEdited: true, silent: true, keepPage: true });
     const gained = state.processedRows.filter((r) => r.meta.hasTotvs).length - before;
+    // Múltiplo é do CBS: se o digitado diverge do que vale para o código, avisa (não troca em silêncio)
+    const kept = mult
+      ? codes
+          .map((c) => ({ c, info: state.deParaIdx.multByCbs.get(c) }))
+          .filter(({ info }) => info?.mult && info.mult !== mult)
+      : [];
+    const multNote = kept.length
+      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar bases.`
+      : '';
     showToast(
-      `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}`,
-      gained > 0 ? 'success' : 'info'
+      `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}${multNote}`,
+      kept.length ? 'info' : gained > 0 ? 'success' : 'info'
     );
   },
   onOpenDeParaModal: (row) => {
@@ -7340,6 +7855,7 @@ const adminModal = new AdminModalController({
       return res;
     }
   },
+  getTotvsDescByCbs: () => state.totvsIdx?.descByProduto || null,
   showToast
 });
 
@@ -7519,6 +8035,7 @@ async function handleTotvsFile(file) {
     };
 
     state.totvsIdx = indexTotvsWorkbook(sheets);
+    if (state.config) rebuildIndexes(); // múltiplos "(N)" das descrições do TOTVS
     const ms = Math.round(performance.now() - t0);
     state.totvsMeta = `${file.name} · ${fmt(state.totvsIdx.byProdOc.size)} itens/OC indexados (${ms} ms)`;
     metaTotvsEl.textContent = state.totvsMeta;

@@ -53,7 +53,9 @@ export function createDefaultConfig(seedData) {
     motivos: seedData.motivos || [],
     leadtimeUF: seedData.leadtimeUF || { SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2 },
     // Dados personalizáveis pelo usuário (futuro Banco de Dados)
-    customDePara: [],       // [{ codCliente, codItem, descItem, codCBS, mult }]
+    customDePara: [],       // [{ id, codCliente, codItem, descItem, codCBS, mult }]
+    cbsMult: {},            // { [codCBS]: múltiplo } definido pelo usuário (vale para todos os vínculos do CBS)
+    deParaHidden: [],       // chaves 'codItem|codCBS' de itens da todasBases excluídos/substituídos pelo usuário
     motiveOverrides: {},    // { [codCliente]: { [slug]: codigo } }
     holidays: [],           // ['2026-11-20', '2026-12-25']
     clientRules: {

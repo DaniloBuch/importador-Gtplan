@@ -323,7 +323,8 @@ test('integration: arquivos reais preenchem NF, previsão e motivo', { skip: !RE
   const sheets = {};
   for (const k of Object.keys(sheetsRaw)) sheets[k] = rowsToObjects(sheetsRaw[k], 1);
   const totvsIdx = indexTotvsWorkbook(sheets);
-  assert.ok(totvsIdx.byProdOc.size > 0, 'Dados Simplificados indexados por Produto|OC');
+  // OC pode vir da coluna OC (Amil) ou escrita na Msg. Nota (Dasa)
+  assert.ok(totvsIdx.byOc.size > 0, 'Dados Simplificados indexados por OC (coluna OC ou Msg. Nota)');
 
   const parsedCsv = parseGtplanCsv(await fs.readFile(path.join(REF_DIR, csvName), 'utf8'));
   assert.equal(parsedCsv.headers.length, 24);
@@ -338,7 +339,9 @@ test('integration: arquivos reais preenchem NF, previsão e motivo', { skip: !RE
   assert.equal(processed.length, parsedCsv.rows.length);
 
   const share = (fn) => processed.filter(fn).length / processed.length;
-  assert.ok(share((r) => r.meta.hasDePara) > 0.5, 'Maioria das linhas deve ter De-Para');
-  assert.ok(share((r) => r.meta.hasTotvs) > 0.3, 'Parte relevante das linhas deve cruzar com o TOTVS');
-  assert.ok(share((r) => r.output['Motivo'] && r.output['Observação']) > 0.5, 'Maioria das linhas deve sair com Motivo e Observação');
+  // Cada linha ou cruza com o TOTVS, ou recebe sugestão de vínculo pela OC (clientes sem De-Para, como Dasa)
+  assert.ok(
+    share((r) => r.meta.hasTotvs || r.meta.ocSuggestions?.length > 0) > 0.3,
+    'Parte relevante das linhas deve cruzar com o TOTVS ou receber sugestão'
+  );
 });

@@ -254,3 +254,134 @@ test('nuvem: falha de rede não perde o dado (fica salvo localmente) e avisa', a
   assert.equal((await local.load()).customDePara.length, 1);
   assert.equal(statuses.at(-1).mode, 'error');
 });
+
+// ---------- Múltiplo por código CBS ----------
+import { resolveCbsMultipliers, baseDeParaKey } from '../src/core/ruleEngine.js';
+
+test('múltiplo: vínculo manual com múltiplo errado não vence a planilha', () => {
+  const base = [
+    { codItem: '688484', codCBS: '005934', mult: 10 },
+    { codItem: '610434', codCBS: '005934', mult: 10 }
+  ];
+  const custom = [{ codCliente: '23', codItem: '737004', codCBS: '005934', mult: 1 }];
+  const info = resolveCbsMultipliers(base, custom, {}).get('005934');
+  assert.equal(info.mult, 10);
+  assert.equal(info.source, 'todasBases');
+  assert.equal(info.conflict, true);
+  assert.deepEqual(info.values.sort((a, b) => a - b), [1, 10]);
+
+  // No motor: o item manual do cliente 23 usa 10, não 1
+  const idx = buildDeParaIndex(base, custom);
+  assert.equal(idx.byClientItem.get('23|737004')[0].mult, 10);
+});
+
+test('múltiplo: valor definido pelo usuário para o CBS vale para todos os itens', () => {
+  const base = [{ codItem: '688484', codCBS: '005934', mult: 10 }];
+  const custom = [{ codItem: '737004', codCBS: '005934', mult: null }];
+  const idx = buildDeParaIndex(base, custom, { cbsMult: { '005934': 20 } });
+  assert.ok(idx.byCodItem.get('688484').every((i) => i.mult === 20));
+  assert.ok(idx.byCodItem.get('737004').every((i) => i.mult === 20));
+});
+
+test('múltiplo: sem base nem valor manual, usa a Qntd Embalagem do TOTVS', () => {
+  const idx = totvs([['000445', 'SONDA URETRAL N 16 CPL', '4504923713']]);
+  // Qntd Embalagem = 1 no helper; troca para 10
+  for (const rows of idx.byProdOc.values()) rows.forEach((r) => (r.qntdEmbalagem = 10));
+  const [row] = run([csvRow(1)], idx, [{ codCliente: '113', codItem: '836661', codCBS: '000445', mult: null }]);
+  assert.equal(row.meta.codCBS, '000445');
+  assert.equal(row.meta.multiplicador, 10);
+});
+
+test('base: item excluído pelo usuário deixa de ser usado e pode ser substituído', () => {
+  const base = [{ codItem: '836661', descItem: 'sonda', codCBS: '005958', mult: 1 }];
+  const hiddenBase = [baseDeParaKey(base[0])];
+  assert.equal(hiddenBase[0], '836661|005958');
+  const idx = buildDeParaIndex(base, [{ codItem: '836661', codCBS: '000445', mult: null }], { hiddenBase });
+  assert.deepEqual(idx.byCodItem.get('836661').map((i) => i.codCBS), ['000445']);
+});
+
+test('nuvem: múltiplo vazio (automático) vai como null, não como 1', async () => {
+  const { deParaToDb, deParaFromDb } = await import('../src/storage/cloudRepository.js');
+  assert.equal(deParaToDb({ id: 'x', codItem: '1', codCBS: '000001', mult: null }).mult, null);
+  assert.equal(deParaFromDb({ id: 'x', cod_item: '1', cod_cbs: '000001', mult: null }).mult, null);
+  assert.equal(deParaToDb({ id: 'x', codItem: '1', codCBS: '000001', mult: 12 }).mult, 12);
+});
+
+// ---------- OCs na Msg. Nota (Dasa), semelhança e múltiplo "(N)" ----------
+import { extractOcsFromMsgNota, multFromDescription, descSimilarity as sim } from '../src/core/ruleEngine.js';
+
+test('Msg. Nota: lê uma ou várias OCs e ignora número de NF', () => {
+  assert.deepEqual(extractOcsFromMsgNota('OC 593248'), ['593248']);
+  assert.deepEqual(extractOcsFromMsgNota('594464'), ['594464']);
+  assert.deepEqual(extractOcsFromMsgNota('OC 594409 - 594406'), ['594409', '594406']);
+  assert.deepEqual(extractOcsFromMsgNota('OC 533265 BKP'), ['533265']);
+  assert.deepEqual(extractOcsFromMsgNota('COMPLEMENTO ICMS NF 1800260'), []);
+  assert.deepEqual(extractOcsFromMsgNota('VERBAL - DEVAIR'), []);
+});
+
+test('Dasa: coluna OC vazia, OC na Msg. Nota → cruza pelo vínculo e sugere pela descrição', () => {
+  const idx = indexTotvsWorkbook({
+    'Dados Simplificados': [
+      ['008984', 'FRALDA ADULTO TENA CONFORT  M C/ 8', 'OC 594409 - 594406'],
+      ['005213', 'FRALDA ADULTO TENA CONFORT  G C/ 8', 'OC 594409 - 594406'],
+      ['000999', 'COMPLEMENTO', 'COMPLEMENTO ICMS NF 594406']
+    ].map(([Produto, desc, msg]) => ({
+      Pedido: 'A1', Cliente: '060884855', Loja: '0001', Produto, 'Descr.Produt': desc, 'Saldo Disp.': '10',
+      'Bloq.Estoque': '10', 'Emissao NF': '01/12/2026', 'Nota Fiscal': '001900001', 'Data Entrega': '02/12/2026',
+      'Msg. Nota': msg, OC: '', 'Valor Unit': '1', 'Qntd Embalagem': '1'
+    }))
+  });
+  const row = (rowIndex, oc, item, desc) => csvRow(rowIndex, { 'Cód. Cliente': '3', 'Núm. OC': oc, 'Cód. Item': item, 'Desc. Item': desc, 'Cód. OC Externo': '0' });
+  const deParaIdx = buildDeParaIndex([], [{ codCliente: '3', codItem: '132013', codCBS: '005213' }]);
+  const out = processFollowUpBatch(
+    [row(1, '594406', '132013', 'fralda desc tam g ad tena confort-10200020'), row(2, '594409', '132009', 'fralda desc tam m ad tena confort-10280983')],
+    { totvsIdx: idx, deParaIdx, hospitalIdx: buildHospitalIndex([]), motiveResolver, now: NOW }
+  );
+  // Linha 1: tem vínculo → cruza pela OC escrita na Msg. Nota
+  assert.equal(out[0].meta.hasTotvs, true);
+  assert.equal(out[0].meta.codCBS, '005213');
+  // Linha 2: sem vínculo → sugestão vem das OCs da Msg. Nota; tamanho M primeiro; NF 594406 não vira OC
+  assert.equal(out[1].meta.hasTotvs, false);
+  assert.equal(out[1].meta.ocSuggestions[0].codCBS, '008984');
+  assert.ok(!out[1].meta.ocSuggestions.some((s) => s.codCBS === '000999'));
+});
+
+test('semelhança: letra+número, medidas, decimais, com/sem pó e tamanhos', () => {
+  assert.ok(sim('sonda uretral n16', 'SONDA URETRAL N 16 CPL') > 0.9);
+  assert.ok(sim('malha tubular 15 cm rolo c/15mt', 'MALHA TUBULAR ALGODAO 15CMX15M MSO') > sim('malha tubular 15 cm rolo c/15mt', 'MALHA TUBULAR ALGODAO 08CMX15M MSO'));
+  assert.ok(sim('luva latex c/po sensitex 7,5', 'LUVA CIRURGICA SENSITEX 7,5') > sim('luva latex c/po sensitex 7,5', 'LUVA CIRURGICA SENSITEX 6,5'));
+  assert.ok(sim('fralda tam m tena', 'FRALDA TENA M C/ 8') > sim('fralda tam m tena', 'FRALDA TENA G C/ 8'));
+  assert.ok(sim('coletor perfurocortante 3l', 'COLETOR PERFURO CORTANTE 03L') > sim('coletor perfurocortante 3l', 'COLETOR PERFURO CORTANTE 7L'));
+});
+
+test('múltiplo "(N)": só número puro entre parênteses', () => {
+  assert.equal(multFromDescription('SONDA NASOGASTRICA LONGA N 20 MARK MED (10)'), 10);
+  assert.equal(multFromDescription('LANCETA SAFE-T PRO UNO ACCU-CHEK (200)'), 200);
+  assert.equal(multFromDescription('TORNEIRA 3 VIAS MARK MED(100)(CA)'), 100);
+  assert.equal(multFromDescription('INDICADOR BIOLOGICO ATTEST 1295 (24MIN) 3M'), null);
+  assert.equal(multFromDescription('FITA MICROPORE BRANCA 50MMX10M 1530'), null); // número solto = referência
+});
+
+test('múltiplo: planilha > descrição "(N)" > vínculo manual; divergência é sinalizada', () => {
+  // Sem planilha: vale a descrição (do TOTVS), não o vínculo manual digitado errado
+  let info = resolveCbsMultipliers([], [{ codItem: '1', codCBS: '006173', mult: 1 }], {}, { '006173': 'COLETOR PERFURO CORTANTE 03L PREMIUM DESCARBOX (20)' }).get('006173');
+  assert.equal(info.mult, 20);
+  assert.equal(info.source, 'descricao');
+  assert.equal(info.conflict, true);
+  // Com planilha: a planilha vale; descrição diferente marca divergência para revisar
+  info = resolveCbsMultipliers([{ codItem: '9', codCBS: '005391', mult: 1000, descCBS: 'LUVA NITRILICA AZUL G MEDIX C/100 (10)' }], []).get('005391');
+  assert.equal(info.mult, 1000);
+  assert.equal(info.source, 'todasBases');
+  assert.deepEqual(info.values.sort((a, b) => a - b), [10, 1000]);
+  assert.equal(info.conflict, true);
+});
+
+test('De-Para: mesmo código de item de outro cliente com descrição diferente não é usado', () => {
+  const base = [{ codItem: '3670', descItem: 'malha tubular 20cm x 15m', codCBS: '006990', mult: 1 }];
+  const idx = totvs([['000583', 'LUVA CIRURGICA SENSITEX 7,5 MUCAMBO', '4504923713']]);
+  const [row] = processFollowUpBatch([csvRow(1, { 'Cód. Item': '3670', 'Desc. Item': '(r)luva cirurgica esteril latex c/po sensitex 7,5' })], {
+    totvsIdx: idx, deParaIdx: buildDeParaIndex(base, []), hospitalIdx: buildHospitalIndex([]), motiveResolver, now: NOW
+  });
+  assert.equal(row.meta.codCBS, '');
+  assert.equal(row.meta.ocSuggestions[0].codCBS, '000583');
+});

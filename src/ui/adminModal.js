@@ -2,6 +2,8 @@ import { INTENT_SLUGS, normalizeText } from '../core/motiveResolver.js';
 import { formatShortBRDate, todayUtc } from '../core/dates.js';
 import { parseCsvLine } from '../core/csv.js';
 import { readWorkbookSheets, rowsToObjects } from '../core/xlsxReader.js';
+import { baseDeParaKey, resolveCbsMultipliers } from '../core/ruleEngine.js';
+import { newId } from '../storage/repository.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -25,6 +27,7 @@ export class AdminModalController {
     onConfigChanged,
     onResetConfig,
     showToast,
+    getTotvsDescByCbs,
     cloud
   }) {
     this.backdropEl = backdropEl;
@@ -39,6 +42,7 @@ export class AdminModalController {
     this.onResetConfig = onResetConfig;
     this.showToast = showToast;
     this.cloud = cloud || null;
+    this.getTotvsDescByCbs = getTotvsDescByCbs || null;
 
     this.activeTab = 'motives';
     this.prefillDePara = null;
@@ -49,6 +53,9 @@ export class AdminModalController {
     this.explorerSearch = '';
     this.explorerClientFilter = '';
     this.explorerPage = 1;
+    this.explorerItemFilter = 'all'; // all | manual | conflict | hidden
+    this.editingDeParaKey = null;
+    this.editingMultCbs = null;
 
     this._bindEvents();
   }
@@ -67,6 +74,11 @@ export class AdminModalController {
   }
 
   open(tab = 'motives', prefillDePara = null) {
+    // Configurações ainda carregando (ex.: buscando da nuvem logo após abrir a página)
+    if (!this.getConfig()) {
+      this.showToast('Carregando configurações… tente de novo em um instante.');
+      return;
+    }
     this.activeTab = tab;
     this.prefillDePara = prefillDePara;
     this.backdropEl.classList.remove('hidden');
@@ -402,6 +414,7 @@ export class AdminModalController {
   _renderDeParaFrasesTab() {
     const config = this.getConfig();
     const customDePara = config.customDePara || [];
+    const multInfo = this._multInfo(config);
     const frases = config.frases || [];
     const pre = this.prefillDePara || {};
 
@@ -433,22 +446,22 @@ export class AdminModalController {
 
           </div>
           <div class="form-field">
-            <label>Unidades por caixa</label>
-            <input name="mult" type="number" min="1" value="1" />
+            <label>Unidades por caixa (vazio = automático)</label>
+            <input name="mult" type="number" min="1" placeholder="auto" />
           </div>
           <button type="submit" class="btn btn-primary">+ Salvar vínculo</button>
         </form>
 
         <div style="margin-top:8px;max-height:180px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
           <table class="triage-table">
-            <thead><tr><th>Cliente</th><th>Cód. Item</th><th>Desc. Item</th><th>CBS</th><th>Mult.</th><th></th></tr></thead>
+            <thead><tr><th>Cliente</th><th>Cód. Item</th><th>Desc. Item</th><th>CBS</th><th title="Unidades por caixa. Vale para o código CBS inteiro">Mult. do CBS</th><th></th></tr></thead>
             <tbody>
               ${
                 customDePara.length === 0
                   ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
                   : customDePara
                       .map(
-                        (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td class="mono">${d.mult}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
+                        (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td>${this._multCellHtml(String(d.codCBS).padStart(6, '0'), multInfo)}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
                       )
                       .join('')
               }
@@ -503,7 +516,7 @@ export class AdminModalController {
         codCliente: String(fd.get('codCliente') || '').trim(),
         codItem: String(fd.get('codItem') || '').trim(),
         descItem: String(fd.get('descItem') || '').trim(),
-        mult: Math.max(1, Number(fd.get('mult')) || 1)
+        mult: Number(fd.get('mult')) >= 1 ? Math.round(Number(fd.get('mult'))) : null
       };
       let added = 0;
       for (const codCBS of codes) {
@@ -517,6 +530,12 @@ export class AdminModalController {
       this.prefillDePara = null;
       await this.onConfigChanged(config, true);
       this.showToast(added ? `${added} vínculo(s) salvo(s) e lote recalculado.` : 'Esses vínculos já existiam.');
+      this.render();
+    });
+
+    this._bindMultEditing(config, async (msg) => {
+      await this.onConfigChanged(config, true);
+      if (msg) this.showToast(msg, 'success');
       this.render();
     });
 
@@ -545,6 +564,102 @@ export class AdminModalController {
         config.frases.splice(Number(btn.dataset.delFrase), 1);
         await this.onConfigChanged(config, false);
         this.render();
+      });
+    });
+  }
+
+  // ---------- Múltiplo por código CBS (usado em "Vínculos de itens e frases" e em "Consultar bases") ----------
+
+  /** Múltiplo efetivo de cada CBS, com a mesma regra do motor (inclui "(N)" das descrições do TOTVS). */
+  _multInfo(config) {
+    const hidden = new Set(config.deParaHidden || []);
+    const visibleBase = (config.todasBases || []).filter((b) => !hidden.has(baseDeParaKey(b)));
+    return resolveCbsMultipliers(visibleBase, config.customDePara || [], config.cbsMult || {}, this.getTotvsDescByCbs?.() || null);
+  }
+
+  _multCellHtml(cbs, multInfo) {
+    const info = multInfo.get(cbs) || { mult: null, source: '', values: [], conflict: false };
+    if (this.editingMultCbs === cbs) {
+      return `
+        <div class="inline-edit">
+          <input type="number" min="1" class="cell-input mono" data-mult-input value="${esc(info.mult ?? '')}" style="width:70px;" />
+          <button type="button" class="btn btn-xs btn-primary" data-mult-save="${esc(cbs)}">OK</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-mult-cancel>×</button>
+        </div>
+        <div class="sub-line">Muda para todos os itens com CBS ${esc(cbs)}</div>`;
+    }
+    const srcLabel =
+      {
+        definido: 'definido por você',
+        todasBases: 'da planilha',
+        descricao: `da descrição (${esc(info.descMult)})`,
+        manual: 'dos vínculos manuais'
+      }[info.source] || 'usa TOTVS';
+    return `
+      <button type="button" class="mult-btn mono" data-mult-edit="${esc(cbs)}" title="Clique para definir o múltiplo deste CBS (vale para todos os itens)">${info.mult ?? '—'}</button>
+      <div class="sub-line">${srcLabel}</div>
+      ${
+        info.conflict
+          ? `<span class="chip chip-warn" title="Valores encontrados para este CBS (planilha, descrição e vínculos): ${esc(info.values.join(', '))}. Está valendo ${esc(info.mult ?? '—')}. Clique no número para confirmar o certo.">Divergente: ${esc(info.values.join(' / '))}</span>`
+          : ''
+      }
+      ${info.source === 'definido' ? `<button type="button" class="btn btn-xs btn-ghost" data-mult-clear="${esc(cbs)}" title="Voltar ao valor automático">automático</button>` : ''}`;
+  }
+
+  _bindMultEditing(config, saveAndRender) {
+    const pad = (c) => {
+      const s = String(c ?? '').replace(/\D/g, '');
+      return s ? s.padStart(6, '0') : '';
+    };
+    this.bodyEl.querySelectorAll('[data-mult-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingMultCbs = btn.dataset.multEdit;
+        this.render();
+        const input = this.bodyEl.querySelector('[data-mult-input]');
+        input?.focus();
+        input?.select();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-mult-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingMultCbs = null;
+        this.render();
+      });
+    });
+
+    const saveMult = async (cbs, input) => {
+      const n = Math.round(Number(input?.value));
+      if (!Number.isFinite(n) || n < 1) {
+        this.showToast('Informe um múltiplo inteiro, 1 ou maior.', 'error');
+        return;
+      }
+      config.cbsMult = { ...(config.cbsMult || {}), [cbs]: n };
+      // Valores antigos dos vínculos manuais desse CBS deixam de existir (evita nova divergência)
+      for (const d of config.customDePara || []) if (pad(d.codCBS) === cbs) d.mult = null;
+      this.editingMultCbs = null;
+      await saveAndRender(`Múltiplo do CBS ${cbs} definido como ${n} (vale para todos os itens com esse código).`);
+    };
+    this.bodyEl.querySelectorAll('[data-mult-save]').forEach((btn) => {
+      btn.addEventListener('click', () => saveMult(btn.dataset.multSave, btn.parentElement.querySelector('[data-mult-input]')));
+    });
+    this.bodyEl.querySelectorAll('[data-mult-input]').forEach((input) => {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') saveMult(this.editingMultCbs, input);
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          this.editingMultCbs = null;
+          this.render();
+        }
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-mult-clear]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const next = { ...(config.cbsMult || {}) };
+        delete next[btn.dataset.multClear];
+        config.cbsMult = next;
+        await saveAndRender(`Múltiplo do CBS ${btn.dataset.multClear} voltou a ser automático.`);
       });
     });
   }
@@ -842,9 +957,22 @@ export class AdminModalController {
 
   _renderExplorerTab() {
     const config = this.getConfig();
-    const customItems = (config.customDePara || []).map((d) => ({ ...d, source: 'Customizado' }));
-    const baseItems = (config.todasBases || []).map((b) => ({ ...b, source: 'todasBases' }));
-    const allItems = [...customItems, ...baseItems];
+    const hiddenSet = new Set(config.deParaHidden || []);
+    const customItems = (config.customDePara || []).map((d) => ({ ...d, source: 'Manual', key: `c:${d.id}` }));
+    const baseItems = (config.todasBases || []).map((b) => {
+      const bk = baseDeParaKey(b);
+      return { ...b, source: 'todasBases', baseKey: bk, key: `b:${bk}`, hidden: hiddenSet.has(bk) };
+    });
+    const visibleBase = baseItems.filter((b) => !b.hidden);
+    const allItems = [...customItems, ...visibleBase];
+    // Múltiplo efetivo de cada CBS (mesma regra do motor) e quais têm valores divergentes
+    const multInfo = this._multInfo(config);
+    const pad = (c) => {
+      const s = String(c ?? '').replace(/\D/g, '');
+      return s ? s.padStart(6, '0') : '';
+    };
+    const conflictCount = [...multInfo.values()].filter((i) => i.conflict).length;
+    const hiddenCount = baseItems.length - visibleBase.length;
 
     const motivos = config.motivos || [];
     const hospitais = config.hospitais || [];
@@ -864,22 +992,64 @@ export class AdminModalController {
     let renderRowHtml = () => '';
 
     if (this.explorerSubTab === 'itens') {
-      rows = allItems.filter((it) => {
+      const f = this.explorerItemFilter;
+      const pool =
+        f === 'hidden'
+          ? baseItems.filter((b) => b.hidden)
+          : f === 'manual'
+            ? customItems
+            : f === 'conflict'
+              ? allItems.filter((it) => multInfo.get(pad(it.codCBS))?.conflict)
+              : allItems;
+      rows = pool.filter((it) => {
         if (!q) return true;
         return `${it.codCliente || ''} ${it.codSap || ''} ${it.codItem || ''} ${it.descItem || ''} ${it.codCBS || ''} ${it.descCBS || ''}`
           .toLowerCase()
           .includes(q);
       });
-      columnsHtml = '<th>Origem</th><th>Cliente</th><th>Cód. GTplan / SAP</th><th>Desc. Item</th><th>Cód. CBS</th><th>Mult.</th>';
-      renderRowHtml = (it) => `
-        <tr>
-          <td><span class="chip ${it.source === 'Customizado' ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span></td>
-          <td class="mono">${esc(it.codCliente || 'Todos')}</td>
-          <td class="mono"><strong>${esc(it.codItem)}</strong>${it.codSap ? `<div class="sub-line">SAP: ${esc(it.codSap)}</div>` : ''}</td>
-          <td>${esc(it.descItem)}${it.descCBS ? `<div class="sub-line">CBS: ${esc(it.descCBS)}</div>` : ''}</td>
-          <td class="mono"><strong>${esc(it.codCBS)}</strong></td>
-          <td class="mono">${it.mult ?? 1}</td>
-        </tr>`;
+      if (f === 'conflict') rows.sort((a, b) => pad(a.codCBS).localeCompare(pad(b.codCBS)));
+      columnsHtml =
+        '<th>Origem</th><th>Cliente</th><th>Cód. GTplan / SAP</th><th>Desc. Item</th><th>Cód. CBS</th><th title="Unidades por caixa. Vale para o código CBS inteiro">Mult. do CBS</th><th></th>';
+
+      const multCell = (it) => this._multCellHtml(pad(it.codCBS), multInfo);
+
+      renderRowHtml = (it) => {
+        const editing = this.editingDeParaKey === it.key;
+        const isManual = it.source === 'Manual';
+        if (editing) {
+          return `
+            <tr class="row-editing" data-key="${esc(it.key)}">
+              <td><span class="chip ${isManual ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span></td>
+              <td><input class="cell-input mono" data-ed="codCliente" value="${esc(it.codCliente || '')}" placeholder="Todos" style="width:70px;" /></td>
+              <td><input class="cell-input mono" data-ed="codItem" value="${esc(it.codItem || '')}" style="width:100px;" /></td>
+              <td><input class="cell-input" data-ed="descItem" value="${esc(it.descItem || '')}" /></td>
+              <td><input class="cell-input mono" data-ed="codCBS" value="${esc(pad(it.codCBS))}" style="width:90px;" /></td>
+              <td>${multCell(it)}</td>
+              <td class="row-actions">
+                <button type="button" class="btn btn-xs btn-primary" data-ed-save="${esc(it.key)}">Salvar</button>
+                <button type="button" class="btn btn-xs btn-ghost" data-ed-cancel>Cancelar</button>
+                ${isManual ? '' : '<div class="sub-line">Salvar cria uma cópia manual e tira a original da planilha de uso.</div>'}
+              </td>
+            </tr>`;
+        }
+        return `
+          <tr data-key="${esc(it.key)}" class="${it.hidden ? 'row-hidden' : ''}">
+            <td><span class="chip ${isManual ? 'chip-info' : 'chip-neutral'}">${esc(it.source)}</span>${it.hidden ? '<div class="sub-line">excluído</div>' : ''}</td>
+            <td class="mono">${esc(it.codCliente || 'Todos')}</td>
+            <td class="mono"><strong>${esc(it.codItem)}</strong>${it.codSap ? `<div class="sub-line">SAP: ${esc(it.codSap)}</div>` : ''}</td>
+            <td>${esc(it.descItem)}${it.descCBS ? `<div class="sub-line">CBS: ${esc(it.descCBS)}</div>` : ''}</td>
+            <td class="mono"><strong>${esc(pad(it.codCBS))}</strong></td>
+            <td>${it.hidden ? `<span class="mono">${esc(it.mult ?? '—')}</span>` : multCell(it)}</td>
+            <td class="row-actions">
+              ${
+                it.hidden
+                  ? `<button type="button" class="btn btn-xs" data-ed-restore="${esc(it.baseKey)}">Restaurar</button>`
+                  : `<button type="button" class="btn btn-xs" data-ed-edit="${esc(it.key)}">Editar</button>
+                     <button type="button" class="btn btn-xs btn-danger-ghost" data-ed-del="${esc(it.key)}">Excluir</button>`
+              }
+            </td>
+          </tr>`;
+      };
     } else if (this.explorerSubTab === 'motivos') {
       rows = motivos.filter((m) => {
         if (this.explorerClientFilter && m.codCliente !== this.explorerClientFilter) return false;
@@ -939,6 +1109,22 @@ export class AdminModalController {
         </select>`
       : '';
 
+    const itemFilterBtn = (key, label, n, cls = '') =>
+      `<button type="button" class="btn btn-xs ${this.explorerItemFilter === key ? 'btn-primary' : 'btn-ghost'} ${cls}" data-item-filter="${key}">${label}${
+        n !== undefined ? ` (${n.toLocaleString('pt-BR')})` : ''
+      }</button>`;
+    const itemFilters =
+      this.explorerSubTab === 'itens'
+        ? `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <span class="sub-line">Mostrar:</span>
+            ${itemFilterBtn('all', 'Todos', allItems.length)}
+            ${itemFilterBtn('manual', 'Vínculos manuais', customItems.length)}
+            ${itemFilterBtn('conflict', 'Múltiplo divergente', conflictCount, conflictCount ? 'has-warn' : '')}
+            ${itemFilterBtn('hidden', 'Excluídos da planilha', hiddenCount)}
+            <span class="sub-line" style="margin-left:auto;">O múltiplo pertence ao código CBS: mudar em uma linha muda em todas com o mesmo CBS.</span>
+          </div>`
+        : '';
+
     const ufSummary = this.explorerSubTab === 'hospitais'
       ? `<div class="chip-stack"><strong>Leadtime padrão por UF:</strong> ${leadtimeEntries.map(([uf, s]) => `<span class="chip chip-neutral mono">${esc(uf)}: ${s}d</span>`).join('')}</div>`
       : '';
@@ -952,6 +1138,7 @@ export class AdminModalController {
       </div>
 
       ${ufSummary}
+      ${itemFilters}
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
         <input type="text" id="exp-search" class="cell-input" style="flex:1;min-width:220px;" value="${esc(this.explorerSearch)}" placeholder="Pesquisar na base selecionada..." />
@@ -965,7 +1152,7 @@ export class AdminModalController {
           <tbody>
             ${
               pageRows.length === 0
-                ? '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
+                ? '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
           </tbody>
@@ -982,9 +1169,109 @@ export class AdminModalController {
       </div>
     `;
 
+    // ---- Edição dos itens De-Para direto na consulta ----
+    const saveAndRender = async (msg) => {
+      await this.onConfigChanged(config, true);
+      if (msg) this.showToast(msg, 'success');
+      this.render();
+    };
+    const findItem = (key) => [...customItems, ...baseItems].find((it) => it.key === key);
+
+    this.bodyEl.querySelectorAll('[data-item-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.explorerItemFilter = btn.dataset.itemFilter;
+        this.explorerPage = 1;
+        this.editingDeParaKey = null;
+        this.editingMultCbs = null;
+        this.render();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingDeParaKey = btn.dataset.edEdit;
+        this.editingMultCbs = null;
+        this.render();
+        this.bodyEl.querySelector('.row-editing [data-ed="codCBS"]')?.focus();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingDeParaKey = null;
+        this.render();
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-save]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const it = findItem(btn.dataset.edSave);
+        const tr = btn.closest('tr');
+        if (!it || !tr) return;
+        const val = (k) => String(tr.querySelector(`[data-ed="${k}"]`)?.value ?? '').trim();
+        const next = {
+          codCliente: val('codCliente'),
+          codItem: val('codItem'),
+          descItem: val('descItem'),
+          codCBS: pad(val('codCBS'))
+        };
+        if (!next.codItem || !next.codCBS) {
+          this.showToast('Cód. GTplan e Cód. CBS são obrigatórios.', 'error');
+          return;
+        }
+        const changed =
+          next.codCliente !== (it.codCliente || '') ||
+          next.codItem !== String(it.codItem || '') ||
+          next.descItem !== String(it.descItem || '') ||
+          next.codCBS !== pad(it.codCBS);
+        this.editingDeParaKey = null;
+        if (!changed) {
+          this.render();
+          return;
+        }
+        if (it.source === 'Manual') {
+          const target = config.customDePara.find((d) => d.id === it.id);
+          // mult null: o múltiplo vem do CBS (planilha / definido por você / TOTVS)
+          if (target) Object.assign(target, next, { mult: null, updatedAt: new Date().toISOString() });
+        } else {
+          // Item da planilha: tira o original de uso e grava a versão corrigida como vínculo manual
+          config.deParaHidden = [...new Set([...(config.deParaHidden || []), it.baseKey])];
+          config.customDePara.push({ id: newId(), ...next, mult: null, createdAt: new Date().toISOString() });
+        }
+        await saveAndRender('Vínculo atualizado e lote recalculado.');
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const it = findItem(btn.dataset.edDel);
+        if (!it) return;
+        const label = `${it.codItem} → ${pad(it.codCBS)}`;
+        if (it.source === 'Manual') {
+          if (!window.confirm(`Excluir o vínculo manual ${label}?`)) return;
+          config.customDePara = config.customDePara.filter((d) => d.id !== it.id);
+        } else {
+          if (!window.confirm(`Deixar de usar o item da planilha ${label}?\n\nEle não é apagado da planilha: fica em "Excluídos da planilha" e pode ser restaurado.`)) return;
+          config.deParaHidden = [...new Set([...(config.deParaHidden || []), it.baseKey])];
+        }
+        await saveAndRender(`Vínculo ${label} excluído.`);
+      });
+    });
+
+    this.bodyEl.querySelectorAll('[data-ed-restore]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        config.deParaHidden = (config.deParaHidden || []).filter((k) => k !== btn.dataset.edRestore);
+        await saveAndRender('Item da planilha restaurado.');
+      });
+    });
+
+    this._bindMultEditing(config, saveAndRender);
+
     this.bodyEl.querySelectorAll('[data-exp-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.explorerSubTab = btn.dataset.expSub;
+        this.editingDeParaKey = null;
+        this.editingMultCbs = null;
         this.explorerPage = 1;
         this.explorerSearch = '';
         this.render();
