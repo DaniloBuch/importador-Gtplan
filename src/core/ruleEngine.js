@@ -55,10 +55,20 @@ function normalizeOcToken(val) {
   return s;
 }
 
-function extractNumericTokens(text) {
+/**
+ * OCs citadas na "Msg. Nota" do TOTVS (Dasa e outros clientes que não preenchem a coluna OC).
+ * Formatos vistos: "OC 593248", "594464", "OC 594409 - 594406" (várias OCs), "OC 533265 BKP".
+ * Ignora números logo após "NF"/"NOTA" (ex.: "COMPLEMENTO ICMS NF 1800260").
+ */
+export function extractOcsFromMsgNota(text) {
   const s = String(text ?? '');
-  const matches = s.match(/\d{5,12}/g);
-  return matches || [];
+  const out = [];
+  for (const m of s.matchAll(/\d{5,12}/g)) {
+    const before = s.slice(Math.max(0, m.index - 8), m.index).toUpperCase();
+    if (/\b(NF|NFE|NOTA)\W*$/.test(before)) continue;
+    if (!out.includes(m[0])) out.push(m[0]);
+  }
+  return out;
 }
 
 /**
@@ -82,6 +92,7 @@ export function indexTotvsWorkbook(sheets) {
   const byProdOc = new Map();
   const byProdToken = new Map();
   const byOc = new Map();
+  const descByProduto = new Map(); // CBS -> descrição no TOTVS (para o múltiplo "(N)")
 
   for (const row of dadosSimp) {
     const pedido = String(row['Pedido'] ?? '').trim();
@@ -109,21 +120,32 @@ export function indexTotvsWorkbook(sheets) {
       rupturaRaw: String(row['Ruptura'] ?? '').trim()
     };
 
+    if (produto && parsedRow.descrProdut && !descByProduto.has(produto)) {
+      descByProduto.set(produto, parsedRow.descrProdut);
+    }
+
+    // Índice por OC (para sugerir qual CBS o TOTVS faturou quando a linha não cruza)
+    const addToOc = (ocKey) => {
+      if (!byOc.has(ocKey)) byOc.set(ocKey, []);
+      const list = byOc.get(ocKey);
+      if (!list.includes(parsedRow)) list.push(parsedRow);
+    };
+
+    // 1º a coluna OC (Amil)
     if (produto && oc) {
       const k = `${produto}|${oc}`;
       if (!byProdOc.has(k)) byProdOc.set(k, []);
       byProdOc.get(k).push(parsedRow);
-      // Índice por OC: usado para sugerir qual CBS o TOTVS faturou quando a linha não cruza
-      if (!byOc.has(oc)) byOc.set(oc, []);
-      byOc.get(oc).push(parsedRow);
+      addToOc(oc);
     }
 
-    // Indexa também tokens numéricos da Msg. Nota caso cliente (ex: DASA) não use prefixo 450/400 na coluna OC
+    // 2º as OCs escritas na Msg. Nota (Dasa: coluna OC vazia; pode haver mais de uma OC)
     if (produto && msgNota) {
-      for (const tok of extractNumericTokens(msgNota)) {
+      for (const tok of extractOcsFromMsgNota(msgNota)) {
         const k = `${produto}|${tok}`;
         if (!byProdToken.has(k)) byProdToken.set(k, []);
         byProdToken.get(k).push(parsedRow);
+        addToOc(tok);
       }
     }
   }
@@ -176,6 +198,7 @@ export function indexTotvsWorkbook(sheets) {
     byProdOc,
     byProdToken,
     byOc,
+    descByProduto,
     ajusteRemessaByNf,
     semContratoByCbs,
     lojasByClienteLoja,
@@ -188,7 +211,112 @@ export function indexTotvsWorkbook(sheets) {
   };
 }
 
-export function buildDeParaIndex(todasBases = [], customDePara = []) {
+/** Chave estável de um item da base todasBases (usada para ocultar/editar itens da base). */
+export function baseDeParaKey(entry) {
+  return `${String(entry?.codItem ?? '').trim()}|${pad6(entry?.codCBS)}`;
+}
+
+/** Valor mais frequente de uma lista de números (empate: o que apareceu primeiro). */
+function modeOf(values) {
+  const count = new Map();
+  for (const v of values) count.set(v, (count.get(v) || 0) + 1);
+  let best = null;
+  let bestN = 0;
+  for (const [v, n] of count) {
+    if (n > bestN) {
+      best = v;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
+/**
+ * Múltiplo escrito na descrição do produto CBS, entre parênteses: "SONDA ... MARK MED (10)" -> 10,
+ * "LANCETA SAFE-T PRO UNO ACCU-CHEK (200)" -> 200, "TORNEIRA ... (100)(CA)" -> 100.
+ * Só vale número puro entre parênteses (usa o último). Números soltos no fim são ignorados
+ * de propósito: costumam ser a referência do item, não a caixaria. "(24MIN)" também é ignorado.
+ */
+export function multFromDescription(desc) {
+  const all = [...String(desc ?? '').matchAll(/\(\s*(\d{1,5})\s*\)/g)];
+  if (!all.length) return null;
+  const n = Number(all[all.length - 1][1]);
+  return n >= 1 ? n : null;
+}
+
+/**
+ * Múltiplo (caixaria) é uma propriedade do CÓDIGO CBS, não de cada vínculo.
+ * Ordem de decisão:
+ *   1. valor definido pelo usuário para o CBS (cbsMult)
+ *   2. planilha todasBases (valor mais frequente)
+ *   3. "(N)" no fim da descrição do produto CBS (planilha ou TOTVS)
+ *   4. vínculos manuais (valor mais frequente)
+ *   5. nenhum → na linha usa o "(N)" da descrição do TOTVS ou a "Qntd Embalagem"
+ * Assim um vínculo cadastrado por engano com múltiplo errado não "vence" a base.
+ * Quando planilha, descrição e vínculos discordam, o CBS fica marcado como divergente.
+ *
+ * @param {Map<string,string>|Object} [extraDescByCbs] descrições extras por CBS (ex.: do TOTVS)
+ * @returns {Map<string, {mult:number|null, source:string, values:number[], conflict:boolean, descMult:number|null}>}
+ */
+export function resolveCbsMultipliers(todasBases = [], customDePara = [], cbsMult = {}, extraDescByCbs = null) {
+  const fromBase = new Map();
+  const fromCustom = new Map();
+  const descByCbs = new Map();
+  const push = (map, e) => {
+    const cbs = pad6(e?.codCBS);
+    const m = Number(e?.mult);
+    if (!cbs || !Number.isFinite(m) || m < 1) return;
+    if (!map.has(cbs)) map.set(cbs, []);
+    map.get(cbs).push(Math.round(m));
+  };
+  for (const b of todasBases) {
+    push(fromBase, b);
+    const cbs = pad6(b?.codCBS);
+    if (cbs && b.descCBS && !descByCbs.has(cbs)) descByCbs.set(cbs, b.descCBS);
+  }
+  for (const c of customDePara) push(fromCustom, c);
+  const extra = extraDescByCbs instanceof Map ? extraDescByCbs : new Map(Object.entries(extraDescByCbs || {}));
+  for (const [cbs, d] of extra) if (d && !descByCbs.has(pad6(cbs))) descByCbs.set(pad6(cbs), d);
+
+  const all = new Set([
+    ...fromBase.keys(),
+    ...fromCustom.keys(),
+    ...Object.keys(cbsMult || {}).map(pad6),
+    ...[...descByCbs.keys()].filter((c) => multFromDescription(descByCbs.get(c)) != null)
+  ]);
+  const out = new Map();
+  for (const cbs of all) {
+    const baseVals = fromBase.get(cbs) || [];
+    const customVals = fromCustom.get(cbs) || [];
+    const descMult = multFromDescription(descByCbs.get(cbs));
+    const values = [...new Set([...baseVals, ...(descMult != null ? [descMult] : []), ...customVals])];
+    const override = Number(cbsMult?.[cbs]);
+    let mult = null;
+    let source = '';
+    if (Number.isFinite(override) && override >= 1) {
+      mult = Math.round(override);
+      source = 'definido';
+    } else if (baseVals.length) {
+      mult = modeOf(baseVals);
+      source = 'todasBases';
+    } else if (descMult != null) {
+      mult = descMult;
+      source = 'descricao';
+    } else if (customVals.length) {
+      mult = modeOf(customVals);
+      source = 'manual';
+    }
+    // Se o usuário já definiu o múltiplo do CBS, a divergência está resolvida
+    out.set(cbs, { mult, source, values, descMult, conflict: values.length > 1 && source !== 'definido' });
+  }
+  return out;
+}
+
+export function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult = {}, hiddenBase = [], totvsDescByCbs = null } = {}) {
+  // Itens da base que o usuário excluiu/substituiu em "Consultar bases"
+  const hidden = new Set(hiddenBase);
+  const visibleBase = hidden.size ? todasBases.filter((b) => !hidden.has(baseDeParaKey(b))) : todasBases;
+  const multByCbs = resolveCbsMultipliers(visibleBase, customDePara, cbsMult, totvsDescByCbs);
   const byClientItem = new Map(); // codCliente|codItem -> item
   const byConcat = new Map();     // codItem+descItem -> item[]
   const byCodItem = new Map();    // codItem -> item[]
@@ -205,7 +333,8 @@ export function buildDeParaIndex(todasBases = [], customDePara = []) {
       normDesc: normalizeText(entry.descItem),
       codCBS,
       descCBS: String(entry.descCBS ?? '').trim(),
-      mult: Math.max(1, Number(entry.mult) || 1),
+      // Múltiplo vem do CÓDIGO CBS (mesmo valor em todos os vínculos); null = usar TOTVS
+      mult: multByCbs.get(codCBS)?.mult ?? null,
       codCliente: entry.codCliente ? String(entry.codCliente).trim() : ''
     };
     validCbsSet.add(codCBS);
@@ -235,11 +364,11 @@ export function buildDeParaIndex(todasBases = [], customDePara = []) {
     }
   };
 
-  for (const b of todasBases) registerBase(b);
+  for (const b of visibleBase) registerBase(b);
   // Custom De-Para do usuário sobrescreve/prioriza
   for (const c of customDePara) registerBase(c);
 
-  return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet };
+  return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
 }
 
 export function buildHospitalIndex(hospitais = [], customRules = {}) {
@@ -328,16 +457,65 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
   return { sla: Math.max(1, sla + extraSla), uf, shortForaLtObs };
 }
 
-/** Semelhança simples entre descrições: fração de palavras (3+ letras ou números) em comum. 0..1 */
+// Tamanhos que decidem o item (fralda M x G, luva P x M...): mantidos mesmo com 1-2 letras
+const SIZE_TOKENS = new Set(['pp', 'p', 'm', 'g', 'gg', 'eg', 'xg', 'xgg']);
+// Palavras que aparecem em quase toda descrição e não ajudam a diferenciar
+const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'und', 'un', 'unid', 'unidade', 'pct', 'cx', 'caixa', 'rolo', 'rl']);
+
+/** Quebra a descrição em termos comparáveis. Exportado para testes. */
+export function descTokens(text) {
+  let s = String(text ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  // "c/po" -> "com po" e "s/po" -> "sem po" (luva com pó x sem pó)
+  s = s.replace(/\bc\//g, ' com ').replace(/\bs\//g, ' sem ');
+  // medidas "08cmx15m" -> "08cm x 15m"
+  s = s.replace(/x(?=\d)/g, ' x ');
+  const UNIT = { cm: 'cm', mm: 'mm', m: 'm', mt: 'm', mts: 'm', ml: 'ml', l: 'l', lt: 'l', lts: 'l', g: 'g', gr: 'g', kg: 'kg' };
+  const out = [];
+  // número (com decimal e unidade opcionais) ou palavra
+  const re = /(\d+(?:[.,]\d+)?)\s*(cm|mm|mts|mt|ml|m|lts|lt|l|kg|gr|g)?(?![a-z])|[a-z]+/g;
+  for (const m of s.matchAll(re)) {
+    if (m[1] !== undefined) {
+      const raw = m[1].replace(',', '.');
+      if (/^\d{6,}$/.test(raw)) continue; // referência / código do fornecedor (ex.: -10280983)
+      const n = String(Number(raw)); // "08" = "8", "6,5" = "6.5"
+      out.push({ t: m[2] ? `${n}${UNIT[m[2]]}` : n, num: true });
+      continue;
+    }
+    const w = m[0];
+    if (STOP_WORDS.has(w)) continue;
+    if (w.length >= 3 || SIZE_TOKENS.has(w)) out.push({ t: w, num: false, size: SIZE_TOKENS.has(w) });
+  }
+  // sem repetidos
+  const seen = new Set();
+  return out.filter((x) => (seen.has(x.t) ? false : seen.add(x.t)));
+}
+
+/**
+ * Semelhança entre descrições (0..1): termos em comum ponderados pela descrição mais curta.
+ * Números e tamanhos valem mais (diferenciam "sonda n 16" de "sonda n 18");
+ * abreviações contam parcialmente ("desc" ~ "descartavel", "gastr" ~ "gastrica").
+ */
 export function descSimilarity(a, b) {
-  const words = (s) =>
-    new Set(normalizeText(s).split(' ').filter((w) => w.length >= 3 || /^\d+$/.test(w)));
-  const wa = words(a);
-  const wb = words(b);
-  if (!wa.size || !wb.size) return 0;
-  let common = 0;
-  for (const w of wa) if (wb.has(w)) common++;
-  return common / Math.min(wa.size, wb.size);
+  const ta = descTokens(a);
+  const tb = descTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  const weight = (x) => (x.num || x.size ? 1.5 : 1);
+  const total = (list) => list.reduce((s, x) => s + weight(x), 0);
+  const bSet = new Set(tb.map((x) => x.t));
+  const bWords = tb.filter((x) => !x.num && x.t.length >= 3).map((x) => x.t);
+  let hit = 0;
+  for (const x of ta) {
+    if (bSet.has(x.t)) {
+      hit += weight(x);
+    } else if (!x.num && x.t.length >= 3) {
+      // abreviação: um começa com o outro (mínimo 3 letras)
+      if (bWords.some((w) => w.startsWith(x.t) || x.t.startsWith(w))) hit += 0.75;
+    }
+  }
+  return Math.min(1, hit / Math.min(total(ta), total(tb)));
 }
 
 function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
@@ -350,7 +528,13 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
   // Ordem de candidatos De-Para
   const clientScoped = (codItem && deParaIdx.byClientItem.get(`${codCliente}|${codItem}`)) || [];
   const concatMatches = codItem && normDesc ? (deParaIdx.byConcat.get(`${codItem}|${normDesc}`) || []) : [];
-  const codItemMatches = codItem ? (deParaIdx.byCodItem.get(codItem) || []) : [];
+  // Só pelo código: códigos curtos se repetem entre clientes (ex.: Dasa 3670 = luva, outro cliente 3670 = malha).
+  // Aceita só se a descrição for parecida (ou se a base não tiver descrição para comparar).
+  const codItemMatches = codItem
+    ? (deParaIdx.byCodItem.get(codItem) || []).filter(
+        (m) => !m.descItem || !descItem || m.normDesc === normDesc || descSimilarity(descItem, m.descItem) >= 0.3
+      )
+    : [];
   const descMatches = normDesc ? (deParaIdx.byDesc.get(normDesc) || []) : [];
 
   let primaryItem =
@@ -452,7 +636,7 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
   return {
     primaryItem,
     codCBS: primaryItem?.codCBS || (totvsRow?.produto && deParaIdx.validCbsSet.has(totvsRow.produto) ? totvsRow.produto : ''),
-    multiplicador: primaryItem?.mult || totvsRow?.qntdEmbalagem || 1,
+    multiplicador: primaryItem?.mult || multFromDescription(totvsRow?.descrProdut) || totvsRow?.qntdEmbalagem || 1,
     totvsRow,
     matchedOc,
     candidateCbs,

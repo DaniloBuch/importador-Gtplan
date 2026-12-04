@@ -33,7 +33,7 @@ const LS_CLOUD = 'gtplan_cloud_cfg';
 const LS_SESSION = 'gtplan_cloud_session';
 
 /** Chaves de configuração sincronizadas (além dos vínculos De-Para). */
-export const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules'];
+export const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden'];
 
 function lsGet(key) {
   try {
@@ -73,7 +73,7 @@ export function deParaToDb(d) {
     cod_item: String(d.codItem || ''),
     desc_item: String(d.descItem || ''),
     cod_cbs: String(d.codCBS || ''),
-    mult: Math.max(1, Number(d.mult) || 1)
+    mult: Number(d.mult) >= 1 ? Math.round(Number(d.mult)) : null // null = automático (planilha/TOTVS)
   };
 }
 
@@ -84,7 +84,7 @@ export function deParaFromDb(r) {
     codItem: r.cod_item || '',
     descItem: r.desc_item || '',
     codCBS: r.cod_cbs || '',
-    mult: Math.max(1, Number(r.mult) || 1),
+    mult: Number(r.mult) >= 1 ? Math.round(Number(r.mult)) : null,
     createdAt: r.created_at || ''
   };
 }

@@ -2155,3 +2155,22 @@ table.sheet.is-resizing * {
 table.sheet thead th {
   user-select: none;
 }
+
+/* Consultar bases: edição de De-Para */
+.mult-btn {
+  min-width: 42px;
+  padding: 2px 8px;
+  border: 1px dashed #b9c3d6;
+  border-radius: 4px;
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mult-btn:hover { border-style: solid; border-color: var(--cbs-azul, #1f6feb); }
+.inline-edit { display: flex; gap: 4px; align-items: center; }
+.row-actions { white-space: nowrap; }
+.row-actions .sub-line { white-space: normal; max-width: 180px; }
+tr.row-editing td { background: #f5f8ff; }
+tr.row-hidden td { color: var(--text-muted, #8a8a8a); text-decoration: line-through; }
+tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: none; }
+.btn.has-warn:not(.btn-primary) { color: var(--cbs-amarelo-700, #8a5a00); border-color: currentColor; }

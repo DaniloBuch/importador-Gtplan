@@ -143,7 +143,12 @@ function rebuildIndexes() {
     motiveSlugMap: cfg.motiveSlugMap,
     overrides: cfg.motiveOverrides || {}
   });
-  state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara);
+  state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara, {
+    cbsMult: cfg.cbsMult || {},
+    hiddenBase: cfg.deParaHidden || [],
+    // descrições do TOTVS: múltiplo "(N)" para CBS que não estão na planilha
+    totvsDescByCbs: state.totvsIdx?.descByProduto || null
+  });
   state.hospitalIdx = buildHospitalIndex(cfg.hospitais, cfg.clientRules);
 }
 
@@ -349,9 +354,18 @@ const tableCtrl = new TriageTableController({
     rebuildIndexes();
     reprocessRows({ preserveEdited: true, silent: true, keepPage: true });
     const gained = state.processedRows.filter((r) => r.meta.hasTotvs).length - before;
+    // Múltiplo é do CBS: se o digitado diverge do que vale para o código, avisa (não troca em silêncio)
+    const kept = mult
+      ? codes
+          .map((c) => ({ c, info: state.deParaIdx.multByCbs.get(c) }))
+          .filter(({ info }) => info?.mult && info.mult !== mult)
+      : [];
+    const multNote = kept.length
+      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar bases.`
+      : '';
     showToast(
-      `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}`,
-      gained > 0 ? 'success' : 'info'
+      `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}${multNote}`,
+      kept.length ? 'info' : gained > 0 ? 'success' : 'info'
     );
   },
   onOpenDeParaModal: (row) => {
@@ -422,6 +436,7 @@ const adminModal = new AdminModalController({
       return res;
     }
   },
+  getTotvsDescByCbs: () => state.totvsIdx?.descByProduto || null,
   showToast
 });
 
@@ -601,6 +616,7 @@ async function handleTotvsFile(file) {
     };
 
     state.totvsIdx = indexTotvsWorkbook(sheets);
+    if (state.config) rebuildIndexes(); // múltiplos "(N)" das descrições do TOTVS
     const ms = Math.round(performance.now() - t0);
     state.totvsMeta = `${file.name} · ${fmt(state.totvsIdx.byProdOc.size)} itens/OC indexados (${ms} ms)`;
     metaTotvsEl.textContent = state.totvsMeta;

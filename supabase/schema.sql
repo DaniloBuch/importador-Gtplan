@@ -10,7 +10,7 @@ create table if not exists public.depara_vinculos (
   cod_item    text not null,                     -- Cód. Item no GTplan
   desc_item   text not null default '',
   cod_cbs     text not null,                     -- Código do produto no TOTVS (6 dígitos)
-  mult        integer not null default 1 check (mult >= 1),
+  mult        integer check (mult >= 1),          -- vazio = automático (planilha/TOTVS)
   created_at  timestamptz not null default now(),
   created_by  uuid default auth.uid()
 );
@@ -54,3 +54,11 @@ create policy "equipe le e grava settings" on public.app_settings
 -- 2. Authentication → Users → "Add user" para cada pessoa da equipe.
 -- 3. Project Settings → API: copie a "Project URL" e a "anon public key" para o app
 --    (Configurações → Nuvem) ou para DEFAULT_CLOUD em src/storage/cloudRepository.js.
+
+-- =====================================================================
+-- ATUALIZAÇÃO (rode se você criou as tabelas antes de 19/11/2026)
+-- O múltiplo passou a pertencer ao código CBS; vínculos manuais podem
+-- ficar com múltiplo vazio (= automático).
+-- =====================================================================
+alter table public.depara_vinculos alter column mult drop not null;
+alter table public.depara_vinculos alter column mult drop default;
