@@ -40,13 +40,19 @@ Depois disso, a base só é trocada quando alguém importar um `importador_gtpla
 ## Parte 3 · Pegar os dados de conexão
 
 1. No Supabase, clique no botão **Connect**, no topo da página do projeto.
-2. Escolha a aba **Session pooler**. Anote:
-   - **Host**: termina em `pooler.supabase.com`
+2. Na janela "Connect to your project", escolha o cartão **Direct** (Connection string).
+3. Troque o tipo de conexão (campo **Method** / **Connection method**, que vem como *Direct connection*)
+   para **Session pooler**. Se pedir um formato, escolha **View parameters** (ou *Parameters*) para ver os campos separados.
+4. Anote:
+   - **Host**: termina em `pooler.supabase.com` (ex.: `aws-0-sa-east-1.pooler.supabase.com`)
    - **Porta**: `5432`
    - **Banco**: `postgres`
-3. O usuário é: **`excel_leitura.olgmdwmjefadyfhcugzp`** (o nome, um ponto e o código do projeto).
+5. O usuário é: **`excel_leitura.olgmdwmjefadyfhcugzp`** (o nome, um ponto e o código do projeto).
+   O Supabase mostra `postgres.olgmdwmjefadyfhcugzp`; troque só a parte antes do ponto.
 
-> Use o *Session pooler*. O endereço `db.olgmdwmjefadyfhcugzp.supabase.co` costuma não funcionar na rede da empresa.
+> Use o *Session pooler*. O endereço `db.olgmdwmjefadyfhcugzp.supabase.co` (Direct connection)
+> só funciona em redes com IPv6 e costuma falhar na rede da empresa.
+> Se a tela mudar de novo, o que importa é achar um host que termine em `pooler.supabase.com`.
 
 ## Parte 4 · Ligar a planilha
 
