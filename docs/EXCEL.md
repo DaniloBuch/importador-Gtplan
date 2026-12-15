@@ -37,7 +37,44 @@ Quando a coluna `multiplo` vem vazia, o app usa o valor do TOTVS na hora do cruz
 Depois disso, a base só é trocada quando alguém importar um `importador_gtplan.xlsm` novo
 (em **Atualizar bases e backup**). Os vínculos manuais aparecem na planilha assim que são salvos.
 
-## Parte 3 · Pegar os dados de conexão
+## Parte 3 · Ligar a planilha sem instalar nada (recomendado)
+
+Este caminho usa a API do Supabase. O Excel já sabe falar com ela, então não precisa de Npgsql nem de outro driver.
+
+**No Supabase (uma vez só):**
+
+1. Abra **SQL Editor → New query**, cole o conteúdo de `supabase/excel_sem_driver.sql` e clique em **Run**.
+2. Embaixo aparece uma linha **"chave do Excel (copie)"**. Copie esse código.
+   Ele só serve para **ler** a lista de vínculos. Trate como senha: quem tiver a chave consegue ver a lista.
+
+**No Excel:**
+
+1. **Dados → Obter Dados → De Outras Fontes → Consulta em Branco**.
+2. No Power Query, clique em **Editor Avançado** (aba Página Inicial).
+3. Apague o que estiver lá e cole todo o conteúdo de `docs/excel-vinculos.pq`.
+4. Troque `COLE-A-CHAVE-AQUI` pela chave copiada (mantenha as aspas) e clique em **Concluído**.
+5. Se o Excel pedir credenciais, escolha **Anônimo** e clique em **Conectar**.
+   Se perguntar sobre **níveis de privacidade**, escolha **Organizacional** e salve.
+6. Renomeie a consulta para `Vinculos` (à direita) e clique em **Fechar e Carregar**.
+
+Para atualizar, use **Dados → Atualizar Tudo** (ou as opções de atualização automática da Parte 5).
+
+> A chave fica dentro do arquivo `.xlsx`. Se a planilha for parar com alguém de fora, troque a chave
+> (o comando está no fim do `excel_sem_driver.sql`) e cole a nova na consulta.
+
+### Se der erro neste caminho
+
+| Mensagem | O que fazer |
+| --- | --- |
+| `Chave do Excel inválida` | Confira se colou a chave inteira, sem espaços, entre as aspas. |
+| `Could not find the function public.depara_excel` | O `excel_sem_driver.sql` ainda não foi rodado (ou foi rodado antes do `vinculos_excel.sql`). |
+| Tabela vazia ou só com `Manual` | A base original ainda não foi enviada: veja a Parte 2. |
+
+---
+
+As Partes 4 e 5 abaixo são o caminho alternativo, pelo conector PostgreSQL. Ele precisa do Npgsql instalado.
+
+## Parte 4 · Pegar os dados de conexão (só no caminho com driver)
 
 1. No Supabase, clique no botão **Connect**, no topo da página do projeto.
 2. Na janela "Connect to your project", escolha o cartão **Direct** (Connection string).
@@ -54,7 +91,7 @@ Depois disso, a base só é trocada quando alguém importar um `importador_gtpla
 > só funciona em redes com IPv6 e costuma falhar na rede da empresa.
 > Se a tela mudar de novo, o que importa é achar um host que termine em `pooler.supabase.com`.
 
-## Parte 4 · Ligar a planilha
+## Parte 5 · Ligar a planilha pelo conector PostgreSQL
 
 1. No Excel, vá em **Dados → Obter Dados → Do Banco de Dados → Do Banco de Dados PostgreSQL**.
 2. Preencha:
