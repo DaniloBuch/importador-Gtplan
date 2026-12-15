@@ -89,6 +89,59 @@ export function deParaFromDb(r) {
   };
 }
 
+/**
+ * Base original de vínculos (todasBases) espelhada na tabela depara_base.
+ * O app continua usando a base local; a cópia na nuvem existe para consultas externas
+ * (Excel / Power BI pela visão vw_depara_completo). Ver supabase/vinculos_excel.sql.
+ */
+export const BASE_INFO_KEY = 'depara_base_info';
+
+export function baseToDb(b, i) {
+  const cbs = String(b?.codCBS ?? '').trim();
+  const m = Number(b?.mult);
+  return {
+    ord: i,
+    cod_sap: String(b?.codSap ?? '').trim(),
+    cod_item: String(b?.codItem ?? '').trim(),
+    desc_item: String(b?.descItem ?? '').trim(),
+    cod_cbs: /^\d+$/.test(cbs) ? cbs.padStart(6, '0') : cbs,
+    desc_cbs: String(b?.descCBS ?? '').trim(),
+    mult: Number.isFinite(m) && m >= 1 ? Math.round(m) : null
+  };
+}
+
+const baseHashCache = new WeakMap();
+
+/** Impressão digital da base (FNV-1a 32 bits) para saber se a nuvem já tem esta mesma versão. */
+export function baseFingerprint(todasBases) {
+  const list = Array.isArray(todasBases) ? todasBases : [];
+  if (baseHashCache.has(list)) return baseHashCache.get(list);
+  const text = JSON.stringify(list.map((b, i) => baseToDb(b, i)));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const fp = `${list.length}-${h.toString(16).padStart(8, '0')}`;
+  baseHashCache.set(list, fp);
+  return fp;
+}
+
+/**
+ * Decide se a base deste navegador deve substituir a da nuvem.
+ * - nuvem sem base → envia
+ * - mesma versão → não envia
+ * - base importada (xlsm) mais recente que a da nuvem → envia
+ * - base embutida no app não sobrescreve uma base que já está na nuvem (use o botão para forçar)
+ */
+export function shouldPushBase(config, cloudInfo) {
+  if (!config?.todasBases?.length) return false;
+  if (!cloudInfo?.hash) return true;
+  if (cloudInfo.hash === baseFingerprint(config.todasBases)) return false;
+  const localAt = config.todasBasesImportedAt || '';
+  return Boolean(localAt) && localAt > String(cloudInfo.importedAt || '');
+}
+
 /** Cliente mínimo da API do Supabase. `fetchImpl` permite testar sem rede. */
 export class SupabaseClient {
   constructor({ url, anonKey, fetchImpl } = {}) {
@@ -236,8 +289,9 @@ export class HybridRepository {
     };
   }
 
-  _takeSnapshot(config) {
+  _takeSnapshot(config, baseInfo = this.snapshot?.baseInfo ?? null) {
     this.snapshot = {
+      baseInfo,
       depara: new Map((config.customDePara || []).map((d) => [d.id, JSON.stringify(deParaToDb(d))])),
       settings: new Map(SYNCED_SETTING_KEYS.map((k) => [k, JSON.stringify(config[k] ?? null)]))
     };
@@ -256,8 +310,15 @@ export class HybridRepository {
         if (remote.settings[k] !== undefined && remote.settings[k] !== null) merged[k] = remote.settings[k];
       }
       merged.frases = normalizeFrases(merged.frases);
-      this._takeSnapshot(merged);
+      this._takeSnapshot(merged, remote.settings[BASE_INFO_KEY] || null);
       await this.local.save(merged);
+      try {
+        await this._syncBase(merged);
+      } catch (err) {
+        // Vínculos e configurações já vieram da nuvem; só a cópia da base falhou
+        this.onStatus({ mode: 'error', message: `Base original não foi enviada à nuvem: ${err.message}`, user: this.client.user });
+        return merged;
+      }
       this.onStatus({ mode: 'cloud', user: this.client.user });
       return merged;
     } catch (err) {
@@ -274,6 +335,7 @@ export class HybridRepository {
       // Ainda não sincronizou nesta sessão: compara com o que está na nuvem agora
       const remote = await this._pull().catch(() => null);
       this.snapshot = {
+        baseInfo: remote?.settings?.[BASE_INFO_KEY] || null,
         depara: new Map((remote?.depara || []).map((d) => [d.id, JSON.stringify(deParaToDb(d))])),
         settings: new Map(
           Object.entries(remote?.settings || {}).map(([k, v]) => [k, JSON.stringify(v ?? null)])
@@ -282,6 +344,7 @@ export class HybridRepository {
     }
     try {
       await this._pushDiff(config);
+      await this._syncBase(config);
       this.onStatus({ mode: 'cloud', user: this.client.user });
     } catch (err) {
       // Fica salvo localmente; avisa para tentar de novo
@@ -320,6 +383,62 @@ export class HybridRepository {
       });
     }
     this._takeSnapshot(config);
+  }
+
+  /**
+   * Espelha a base original na nuvem quando ela falta lá ou quando este navegador importou uma mais nova.
+   * Se o banco ainda não tem a função (supabase/vinculos_excel.sql não rodado), segue sem avisar:
+   * o app funciona igual, só a consulta pelo Excel fica sem a base.
+   */
+  async _syncBase(config) {
+    if (this.baseUnsupported || !shouldPushBase(config, this.snapshot?.baseInfo)) return;
+    try {
+      await this._pushBase(config);
+    } catch (err) {
+      if (err.status === 404) {
+        this.baseUnsupported = true;
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async _pushBase(config) {
+    const info = {
+      hash: baseFingerprint(config.todasBases),
+      itens: (config.todasBases || []).length,
+      importedAt: config.todasBasesImportedAt || null,
+      enviadoEm: new Date().toISOString(),
+      enviadoPor: this.client.user?.email || ''
+    };
+    // Troca a base inteira numa transação só (apaga + insere + grava a versão em app_settings)
+    await this.client.rest('POST', 'rpc/substituir_depara_base', {
+      body: { itens: (config.todasBases || []).map(baseToDb), info }
+    });
+    if (this.snapshot) this.snapshot.baseInfo = info;
+    return info;
+  }
+
+  /** Botão "Enviar base original": força a base deste navegador na nuvem. */
+  async uploadBase() {
+    if (!this.cloudActive) throw new Error('Faça login na nuvem primeiro.');
+    const cfg = await this.local.load();
+    if (!cfg.todasBases?.length) throw new Error('Este navegador não tem base de itens para enviar.');
+    try {
+      const info = await this._pushBase(cfg);
+      this.baseUnsupported = false;
+      return info;
+    } catch (err) {
+      if (err.status === 404) {
+        throw new Error('O banco ainda não tem a tabela da base. Rode supabase/vinculos_excel.sql no SQL Editor do Supabase.');
+      }
+      throw err;
+    }
+  }
+
+  /** Versão da base que está na nuvem (null se ainda não foi enviada). */
+  get cloudBaseInfo() {
+    return this.snapshot?.baseInfo || null;
   }
 
   /** Envia para a nuvem o que existe neste navegador (primeira vez / migração). */

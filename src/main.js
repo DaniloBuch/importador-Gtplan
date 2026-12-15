@@ -408,7 +408,13 @@ const adminModal = new AdminModalController({
     }
   },
   cloud: {
-    getState: () => ({ cfg: loadCloudConfig(), user: repo.client?.user || null, status: cloudStatus, builtIn: HAS_DEFAULT_CLOUD }),
+    getState: () => ({
+      cfg: loadCloudConfig(),
+      user: repo.client?.user || null,
+      status: cloudStatus,
+      builtIn: HAS_DEFAULT_CLOUD,
+      baseInfo: repo.cloudBaseInfo
+    }),
     connect: async ({ url, anonKey, email, password }) => {
       const cfg = { url: String(url).trim().replace(/\/+$/, ''), anonKey: String(anonKey).trim() };
       const client = new SupabaseClient(cfg);
@@ -430,6 +436,7 @@ const adminModal = new AdminModalController({
       repo.setClient(null);
       await reloadConfig();
     },
+    uploadBase: () => repo.uploadBase(),
     uploadLocal: async () => {
       const res = await repo.uploadLocal();
       await reloadConfig();

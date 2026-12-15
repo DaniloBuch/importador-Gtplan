@@ -3675,9 +3675,6 @@ const KEYWORD_RULES = {
  * Motor de Regras de Negócio GTplan (Client-Side Pure Engine).
  * Refatora integralmente a lógica dos Botões 1-4 para processamento multi-cliente em memória.
  */
-
-
-
 function parsePtBrNumber(val) {
   if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
   const s = String(val ?? '').trim();
@@ -3721,8 +3718,7 @@ function normalizeOcToken(val) {
  * OCs citadas na "Msg. Nota" do TOTVS (Dasa e outros clientes que não preenchem a coluna OC).
  * Formatos vistos: "OC 593248", "594464", "OC 594409 - 594406" (várias OCs), "OC 533265 BKP".
  * Ignora números logo após "NF"/"NOTA" (ex.: "COMPLEMENTO ICMS NF 1800260").
- */
-function extractOcsFromMsgNota(text) {
+ */function extractOcsFromMsgNota(text) {
   const s = String(text ?? '');
   const out = [];
   for (const m of s.matchAll(/\d{5,12}/g)) {
@@ -3735,15 +3731,13 @@ function extractOcsFromMsgNota(text) {
 
 /**
  * Extrai conteúdo da observação ignorando prefixo de data "dd/mm: " (ou primeiros 7 chars).
- */
-function stripDatePrefix(obs) {
+ */function stripDatePrefix(obs) {
   const s = String(obs ?? '').trim();
   if (!s) return '';
   const m = s.match(/^\d{2}\/\d{2}\s*:\s*(.*)$/);
   if (m) return m[1].trim();
   return s;
-}
-function indexTotvsWorkbook(sheets) {
+}function indexTotvsWorkbook(sheets) {
   const dadosSimp = sheets['Dados Simplificados'] || [];
   const ajusteRem = sheets['AjusteRemessa'] || [];
   const semContrato = sheets['SemContrato'] || [];
@@ -3872,8 +3866,7 @@ function indexTotvsWorkbook(sheets) {
   };
 }
 
-/** Chave estável de um item da base todasBases (usada para ocultar/editar itens da base). */
-function baseDeParaKey(entry) {
+/** Chave estável de um item da base todasBases (usada para ocultar/editar itens da base). */function baseDeParaKey(entry) {
   return `${String(entry?.codItem ?? '').trim()}|${pad6(entry?.codCBS)}`;
 }
 
@@ -3897,8 +3890,7 @@ function modeOf(values) {
  * "LANCETA SAFE-T PRO UNO ACCU-CHEK (200)" -> 200, "TORNEIRA ... (100)(CA)" -> 100.
  * Só vale número puro entre parênteses (usa o último). Números soltos no fim são ignorados
  * de propósito: costumam ser a referência do item, não a caixaria. "(24MIN)" também é ignorado.
- */
-function multFromDescription(desc) {
+ */function multFromDescription(desc) {
   const all = [...String(desc ?? '').matchAll(/\(\s*(\d{1,5})\s*\)/g)];
   if (!all.length) return null;
   const n = Number(all[all.length - 1][1]);
@@ -3918,8 +3910,7 @@ function multFromDescription(desc) {
  *
  * @param {Map<string,string>|Object} [extraDescByCbs] descrições extras por CBS (ex.: do TOTVS)
  * @returns {Map<string, {mult:number|null, source:string, values:number[], conflict:boolean, descMult:number|null}>}
- */
-function resolveCbsMultipliers(todasBases = [], customDePara = [], cbsMult = {}, extraDescByCbs = null) {
+ */function resolveCbsMultipliers(todasBases = [], customDePara = [], cbsMult = {}, extraDescByCbs = null) {
   const fromBase = new Map();
   const fromCustom = new Map();
   const descByCbs = new Map();
@@ -3971,8 +3962,7 @@ function resolveCbsMultipliers(todasBases = [], customDePara = [], cbsMult = {},
     out.set(cbs, { mult, source, values, descMult, conflict: values.length > 1 && source !== 'definido' });
   }
   return out;
-}
-function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult = {}, hiddenBase = [], totvsDescByCbs = null } = {}) {
+}function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult = {}, hiddenBase = [], totvsDescByCbs = null } = {}) {
   // Itens da base que o usuário excluiu/substituiu em "Consultar bases"
   const hidden = new Set(hiddenBase);
   const visibleBase = hidden.size ? todasBases.filter((b) => !hidden.has(baseDeParaKey(b))) : todasBases;
@@ -4029,8 +4019,7 @@ function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult = {}, hi
   for (const c of customDePara) registerBase(c);
 
   return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
-}
-function buildHospitalIndex(hospitais = [], customRules = {}) {
+}function buildHospitalIndex(hospitais = [], customRules = {}) {
   const byClientLoja = new Map();
   const byEstab = new Map();
 
@@ -4121,8 +4110,7 @@ const SIZE_TOKENS = new Set(['pp', 'p', 'm', 'g', 'gg', 'eg', 'xg', 'xgg']);
 // Palavras que aparecem em quase toda descrição e não ajudam a diferenciar
 const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'und', 'un', 'unid', 'unidade', 'pct', 'cx', 'caixa', 'rolo', 'rl']);
 
-/** Quebra a descrição em termos comparáveis. Exportado para testes. */
-function descTokens(text) {
+/** Quebra a descrição em termos comparáveis. Exportado para testes. */function descTokens(text) {
   let s = String(text ?? '')
     .toLowerCase()
     .normalize('NFD')
@@ -4156,8 +4144,7 @@ function descTokens(text) {
  * Semelhança entre descrições (0..1): termos em comum ponderados pela descrição mais curta.
  * Números e tamanhos valem mais (diferenciam "sonda n 16" de "sonda n 18");
  * abreviações contam parcialmente ("desc" ~ "descartavel", "gastr" ~ "gastrica").
- */
-function descSimilarity(a, b) {
+ */function descSimilarity(a, b) {
   const ta = descTokens(a);
   const tb = descTokens(b);
   if (!ta.length || !tb.length) return 0;
@@ -4316,8 +4303,7 @@ function formatRupturaObs(rupturaRaw, today) {
 
 /**
  * Processa todo o lote CSV na memória aplicando o motor de regras completo.
- */
-function processFollowUpBatch(csvRows, context) {
+ */function processFollowUpBatch(csvRows, context) {
   const {
     totvsIdx,
     deParaIdx,
@@ -4625,8 +4611,7 @@ const DB_VERSION = 1;
 const STORE_NAME = 'kv_store';
 const STATE_KEY = 'app_config_v1';
 
-/** Identificador único para registros (vínculos De-Para etc.). */
-function newId() {
+/** Identificador único para registros (vínculos De-Para etc.). */function newId() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   // Fallback (contexto sem randomUUID): UUID v4 com Math.random
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -4635,8 +4620,7 @@ function newId() {
   });
 }
 
-/** Garante que todo vínculo De-Para tenha id (necessário para sincronizar com a nuvem). */
-function ensureDeParaIds(list) {
+/** Garante que todo vínculo De-Para tenha id (necessário para sincronizar com a nuvem). */function ensureDeParaIds(list) {
   return (list || []).map((d) => (d.id ? d : { ...d, id: newId() }));
 }
 
@@ -4645,8 +4629,7 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
 
 /**
  * Frases podem vir como texto puro (seed) ou objeto { frase, slug }. Normaliza sempre para objeto.
- */
-function normalizeFrases(list) {
+ */function normalizeFrases(list) {
   const out = [];
   const seen = new Set();
   for (const f of list || []) {
@@ -4656,11 +4639,11 @@ function normalizeFrases(list) {
     out.push({ frase, descSimples: frase, slug: (typeof f === 'object' && f?.slug) || '' });
   }
   return out;
-}
-function createDefaultConfig(seedData) {
+}function createDefaultConfig(seedData) {
   return {
     version: 1,
     basesImportedAt: null, // preenchido só quando o usuário importa bases novas (XLSM / CSV de motivos)
+    todasBasesImportedAt: null, // quando a base de itens (aba todasBases do XLSM) foi importada; decide qual base vai para a nuvem
     todasBases: seedData.todasBases || [],
     hospitais: seedData.hospitais || [],
     frases: normalizeFrases(seedData.frases),
@@ -4679,8 +4662,7 @@ function createDefaultConfig(seedData) {
       byEstab: {}
     }
   };
-}
-class MemoryRepository {
+}class MemoryRepository {
   constructor(seedData) {
     this.seedData = seedData;
     this.state = createDefaultConfig(seedData);
@@ -4696,8 +4678,7 @@ class MemoryRepository {
     this.state = createDefaultConfig(this.seedData);
     return this.state;
   }
-}
-class IndexedDbRepository {
+}class IndexedDbRepository {
   constructor(seedData) {
     this.seedData = seedData;
     this.dbPromise = null;
@@ -4793,25 +4774,21 @@ const { HAS_DEFAULT_CLOUD, HybridRepository, SupabaseClient, loadCloudConfig, sa
  * Segurança: a "anon key" do Supabase é pública por design; quem protege os dados é o
  * Row Level Security (ver supabase/schema.sql), que só libera usuários autenticados.
  */
-
 /**
  * Para a equipe não precisar digitar URL/chave: preencha aqui e gere o build (node build.mjs).
  * Deixe vazio para configurar pela tela Configurações → Nuvem.
- */
-const DEFAULT_CLOUD = {
+ */const DEFAULT_CLOUD = {
   url: 'https://olgmdwmjefadyfhcugzp.supabase.co',
   // Chave "publishable" (pública por design); a proteção dos dados é o RLS de supabase/schema.sql
   anonKey: 'sb_publishable_kg9MFVn7lO4xGBXPWKZWIA_4wWtlK1g'
 };
 
-/** true quando o projeto já vem configurado no app (a tela mostra só e-mail e senha). */
-const HAS_DEFAULT_CLOUD = Boolean(DEFAULT_CLOUD.url && DEFAULT_CLOUD.anonKey);
+/** true quando o projeto já vem configurado no app (a tela mostra só e-mail e senha). */const HAS_DEFAULT_CLOUD = Boolean(DEFAULT_CLOUD.url && DEFAULT_CLOUD.anonKey);
 
 const LS_CLOUD = 'gtplan_cloud_cfg';
 const LS_SESSION = 'gtplan_cloud_session';
 
-/** Chaves de configuração sincronizadas (além dos vínculos De-Para). */
-const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden'];
+/** Chaves de configuração sincronizadas (além dos vínculos De-Para). */const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden'];
 
 function lsGet(key) {
   try {
@@ -4829,20 +4806,17 @@ function lsSet(key, val) {
   } catch {
     // storage bloqueado: segue só em memória
   }
-}
-function loadCloudConfig() {
+}function loadCloudConfig() {
   const saved = lsGet(LS_CLOUD) || {};
   return {
     url: String(saved.url || DEFAULT_CLOUD.url || '').trim().replace(/\/+$/, ''),
     anonKey: String(saved.anonKey || DEFAULT_CLOUD.anonKey || '').trim()
   };
-}
-function saveCloudConfig(cfg) {
+}function saveCloudConfig(cfg) {
   lsSet(LS_CLOUD, cfg ? { url: cfg.url, anonKey: cfg.anonKey } : null);
 }
 
-/** De/para entre o formato do app e as colunas do banco. */
-function deParaToDb(d) {
+/** De/para entre o formato do app e as colunas do banco. */function deParaToDb(d) {
   return {
     id: d.id,
     cod_cliente: String(d.codCliente || ''),
@@ -4851,8 +4825,7 @@ function deParaToDb(d) {
     cod_cbs: String(d.codCBS || ''),
     mult: Number(d.mult) >= 1 ? Math.round(Number(d.mult)) : null // null = automático (planilha/TOTVS)
   };
-}
-function deParaFromDb(r) {
+}function deParaFromDb(r) {
   return {
     id: r.id,
     codCliente: r.cod_cliente || '',
@@ -4864,8 +4837,55 @@ function deParaFromDb(r) {
   };
 }
 
-/** Cliente mínimo da API do Supabase. `fetchImpl` permite testar sem rede. */
-class SupabaseClient {
+/**
+ * Base original de vínculos (todasBases) espelhada na tabela depara_base.
+ * O app continua usando a base local; a cópia na nuvem existe para consultas externas
+ * (Excel / Power BI pela visão vw_depara_completo). Ver supabase/vinculos_excel.sql.
+ */const BASE_INFO_KEY = 'depara_base_info';function baseToDb(b, i) {
+  const cbs = String(b?.codCBS ?? '').trim();
+  const m = Number(b?.mult);
+  return {
+    ord: i,
+    cod_sap: String(b?.codSap ?? '').trim(),
+    cod_item: String(b?.codItem ?? '').trim(),
+    desc_item: String(b?.descItem ?? '').trim(),
+    cod_cbs: /^\d+$/.test(cbs) ? cbs.padStart(6, '0') : cbs,
+    desc_cbs: String(b?.descCBS ?? '').trim(),
+    mult: Number.isFinite(m) && m >= 1 ? Math.round(m) : null
+  };
+}
+
+const baseHashCache = new WeakMap();
+
+/** Impressão digital da base (FNV-1a 32 bits) para saber se a nuvem já tem esta mesma versão. */function baseFingerprint(todasBases) {
+  const list = Array.isArray(todasBases) ? todasBases : [];
+  if (baseHashCache.has(list)) return baseHashCache.get(list);
+  const text = JSON.stringify(list.map((b, i) => baseToDb(b, i)));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const fp = `${list.length}-${h.toString(16).padStart(8, '0')}`;
+  baseHashCache.set(list, fp);
+  return fp;
+}
+
+/**
+ * Decide se a base deste navegador deve substituir a da nuvem.
+ * - nuvem sem base → envia
+ * - mesma versão → não envia
+ * - base importada (xlsm) mais recente que a da nuvem → envia
+ * - base embutida no app não sobrescreve uma base que já está na nuvem (use o botão para forçar)
+ */function shouldPushBase(config, cloudInfo) {
+  if (!config?.todasBases?.length) return false;
+  if (!cloudInfo?.hash) return true;
+  if (cloudInfo.hash === baseFingerprint(config.todasBases)) return false;
+  const localAt = config.todasBasesImportedAt || '';
+  return Boolean(localAt) && localAt > String(cloudInfo.importedAt || '');
+}
+
+/** Cliente mínimo da API do Supabase. `fetchImpl` permite testar sem rede. */class SupabaseClient {
   constructor({ url, anonKey, fetchImpl } = {}) {
     this.url = String(url || '').replace(/\/+$/, '');
     this.anonKey = anonKey || '';
@@ -4974,8 +4994,7 @@ class SupabaseClient {
 /**
  * Repositório híbrido: IndexedDB sempre; nuvem quando configurada e logada.
  * Mantém a mesma interface (load/save/reset) usada pelo app.
- */
-class HybridRepository {
+ */class HybridRepository {
   /**
    * @param {object} p
    * @param {import('./repository.js').IndexedDbRepository} p.local
@@ -5011,8 +5030,9 @@ class HybridRepository {
     };
   }
 
-  _takeSnapshot(config) {
+  _takeSnapshot(config, baseInfo = this.snapshot?.baseInfo ?? null) {
     this.snapshot = {
+      baseInfo,
       depara: new Map((config.customDePara || []).map((d) => [d.id, JSON.stringify(deParaToDb(d))])),
       settings: new Map(SYNCED_SETTING_KEYS.map((k) => [k, JSON.stringify(config[k] ?? null)]))
     };
@@ -5031,8 +5051,15 @@ class HybridRepository {
         if (remote.settings[k] !== undefined && remote.settings[k] !== null) merged[k] = remote.settings[k];
       }
       merged.frases = normalizeFrases(merged.frases);
-      this._takeSnapshot(merged);
+      this._takeSnapshot(merged, remote.settings[BASE_INFO_KEY] || null);
       await this.local.save(merged);
+      try {
+        await this._syncBase(merged);
+      } catch (err) {
+        // Vínculos e configurações já vieram da nuvem; só a cópia da base falhou
+        this.onStatus({ mode: 'error', message: `Base original não foi enviada à nuvem: ${err.message}`, user: this.client.user });
+        return merged;
+      }
       this.onStatus({ mode: 'cloud', user: this.client.user });
       return merged;
     } catch (err) {
@@ -5049,6 +5076,7 @@ class HybridRepository {
       // Ainda não sincronizou nesta sessão: compara com o que está na nuvem agora
       const remote = await this._pull().catch(() => null);
       this.snapshot = {
+        baseInfo: remote?.settings?.[BASE_INFO_KEY] || null,
         depara: new Map((remote?.depara || []).map((d) => [d.id, JSON.stringify(deParaToDb(d))])),
         settings: new Map(
           Object.entries(remote?.settings || {}).map(([k, v]) => [k, JSON.stringify(v ?? null)])
@@ -5057,6 +5085,7 @@ class HybridRepository {
     }
     try {
       await this._pushDiff(config);
+      await this._syncBase(config);
       this.onStatus({ mode: 'cloud', user: this.client.user });
     } catch (err) {
       // Fica salvo localmente; avisa para tentar de novo
@@ -5095,6 +5124,62 @@ class HybridRepository {
       });
     }
     this._takeSnapshot(config);
+  }
+
+  /**
+   * Espelha a base original na nuvem quando ela falta lá ou quando este navegador importou uma mais nova.
+   * Se o banco ainda não tem a função (supabase/vinculos_excel.sql não rodado), segue sem avisar:
+   * o app funciona igual, só a consulta pelo Excel fica sem a base.
+   */
+  async _syncBase(config) {
+    if (this.baseUnsupported || !shouldPushBase(config, this.snapshot?.baseInfo)) return;
+    try {
+      await this._pushBase(config);
+    } catch (err) {
+      if (err.status === 404) {
+        this.baseUnsupported = true;
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async _pushBase(config) {
+    const info = {
+      hash: baseFingerprint(config.todasBases),
+      itens: (config.todasBases || []).length,
+      importedAt: config.todasBasesImportedAt || null,
+      enviadoEm: new Date().toISOString(),
+      enviadoPor: this.client.user?.email || ''
+    };
+    // Troca a base inteira numa transação só (apaga + insere + grava a versão em app_settings)
+    await this.client.rest('POST', 'rpc/substituir_depara_base', {
+      body: { itens: (config.todasBases || []).map(baseToDb), info }
+    });
+    if (this.snapshot) this.snapshot.baseInfo = info;
+    return info;
+  }
+
+  /** Botão "Enviar base original": força a base deste navegador na nuvem. */
+  async uploadBase() {
+    if (!this.cloudActive) throw new Error('Faça login na nuvem primeiro.');
+    const cfg = await this.local.load();
+    if (!cfg.todasBases?.length) throw new Error('Este navegador não tem base de itens para enviar.');
+    try {
+      const info = await this._pushBase(cfg);
+      this.baseUnsupported = false;
+      return info;
+    } catch (err) {
+      if (err.status === 404) {
+        throw new Error('O banco ainda não tem a tabela da base. Rode supabase/vinculos_excel.sql no SQL Editor do Supabase.');
+      }
+      throw err;
+    }
+  }
+
+  /** Versão da base que está na nuvem (null se ainda não foi enviada). */
+  get cloudBaseInfo() {
+    return this.snapshot?.baseInfo || null;
   }
 
   /** Envia para a nuvem o que existe neste navegador (primeira vez / migração). */
@@ -5158,8 +5243,7 @@ const LUCIDE = {
   'rotate-ccw': '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
   search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
-};
-function icon(name, extraClass = '') {
+};function icon(name, extraClass = '') {
   const body = LUCIDE[name];
   if (!body) {
     console.warn(`Ícone desconhecido: ${name}`);
@@ -5203,8 +5287,7 @@ function writeSaved(key, val) {
 /**
  * @param {HTMLTableElement} table
  * @param {{ storageKey?: string, minWidth?: number, skip?: number[], onChange?: (customized:boolean)=>void }} [opts]
- */
-function enableColumnResize(table, opts = {}) {
+ */function enableColumnResize(table, opts = {}) {
   const key = opts.storageKey || DEFAULT_KEY;
   const minWidth = opts.minWidth || 44;
   const skip = new Set(opts.skip || [0]);
@@ -5318,9 +5401,6 @@ return { enableColumnResize };
 // === src/ui/triageTable.js ===
 const { TriageTableController } = (() => {
 
-
-
-
 function esc(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -5344,8 +5424,7 @@ function rowStatusClass(meta) {
   if (meta.needsMotivo) return 'st-warn';
   if (meta.unchanged) return 'st-unchanged';
   return 'st-ready';
-}
-class TriageTableController {
+}class TriageTableController {
   constructor({
     tbodyEl,
     paginationEl,
@@ -6110,11 +6189,6 @@ return { TriageTableController };
 // === src/ui/adminModal.js ===
 const { AdminModalController } = (() => {
 
-
-
-
-
-
 function esc(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -6122,8 +6196,7 @@ function esc(val) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-class AdminModalController {
+}class AdminModalController {
   constructor({
     backdropEl,
     titleEl,
@@ -6778,7 +6851,7 @@ class AdminModalController {
       this.bodyEl.innerHTML = '<div class="callout">Nuvem indisponível nesta versão.</div>';
       return;
     }
-    const { cfg, user, status, builtIn } = this.cloud.getState();
+    const { cfg, user, status, builtIn, baseInfo } = this.cloud.getState();
     const nVinculos = (this.getConfig().customDePara || []).length;
 
     const statusBox =
@@ -6797,9 +6870,15 @@ class AdminModalController {
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
           <button type="button" class="btn btn-primary" id="btn-cloud-upload" title="Envia para a nuvem os vínculos e configurações que existem só neste navegador (não apaga nada lá)">Enviar dados deste navegador para a nuvem</button>
           <button type="button" class="btn" id="btn-cloud-reload">Atualizar da nuvem</button>
+          <button type="button" class="btn" id="btn-cloud-base" title="Substitui a base original de vínculos na nuvem pela deste navegador. É ela que aparece no Excel (visão vw_depara_completo).">Enviar base original para a nuvem</button>
           <button type="button" class="btn btn-danger-ghost" id="btn-cloud-logout" style="margin-left:auto;">Sair</button>
         </div>
-        <div class="sub-line">Projeto: <span class="mono">${esc(cfg.url)}</span></div>`
+        <div class="sub-line">Projeto: <span class="mono">${esc(cfg.url)}</span></div>
+        <div class="sub-line">${
+          baseInfo
+            ? `Base original na nuvem: ${Number(baseInfo.itens || 0).toLocaleString('pt-BR')} itens, enviada em ${esc(new Date(baseInfo.enviadoEm).toLocaleString('pt-BR'))}${baseInfo.enviadoPor ? ` por ${esc(baseInfo.enviadoPor)}` : ''}. É a lista completa (base + vínculos manuais) que o Excel lê.`
+            : 'A base original ainda não está na nuvem. Ela é enviada sozinha depois que o administrador rodar supabase/vinculos_excel.sql.'
+        }</div>`
           : `
         <form id="form-cloud" class="form-grid" autocomplete="on">
           ${
@@ -6887,6 +6966,10 @@ class AdminModalController {
     on('#btn-cloud-upload', async () => {
       const r = await this.cloud.uploadLocal();
       this.showToast(`Enviado: ${r.vinculos} vínculo(s) e ${r.configuracoes} configuração(ões) que faltavam na nuvem.`, 'success');
+    });
+    on('#btn-cloud-base', async () => {
+      const info = await this.cloud.uploadBase();
+      this.showToast(`Base original enviada: ${Number(info.itens).toLocaleString('pt-BR')} itens.`, 'success');
     });
     on('#btn-cloud-reload', async () => {
       await this.cloud.reload();
@@ -7000,6 +7083,7 @@ class AdminModalController {
           }));
         if (mapped.length) {
           config.todasBases = mapped;
+          config.todasBasesImportedAt = new Date().toISOString();
           nItens = mapped.length;
         }
       }
@@ -7424,16 +7508,6 @@ return { AdminModalController };
 
 // === src/main.js ===
 
-
-
-
-
-
-
-
-
-
-
 const cloudStatusEl = document.getElementById('cloud-status');
 let cloudStatus = { mode: 'local' };
 
@@ -7827,7 +7901,13 @@ const adminModal = new AdminModalController({
     }
   },
   cloud: {
-    getState: () => ({ cfg: loadCloudConfig(), user: repo.client?.user || null, status: cloudStatus, builtIn: HAS_DEFAULT_CLOUD }),
+    getState: () => ({
+      cfg: loadCloudConfig(),
+      user: repo.client?.user || null,
+      status: cloudStatus,
+      builtIn: HAS_DEFAULT_CLOUD,
+      baseInfo: repo.cloudBaseInfo
+    }),
     connect: async ({ url, anonKey, email, password }) => {
       const cfg = { url: String(url).trim().replace(/\/+$/, ''), anonKey: String(anonKey).trim() };
       const client = new SupabaseClient(cfg);
@@ -7849,6 +7929,7 @@ const adminModal = new AdminModalController({
       repo.setClient(null);
       await reloadConfig();
     },
+    uploadBase: () => repo.uploadBase(),
     uploadLocal: async () => {
       const res = await repo.uploadLocal();
       await reloadConfig();

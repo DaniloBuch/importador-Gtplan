@@ -42,6 +42,13 @@ e recalcula o lote. Também é possível digitar vários códigos separados por 
   quem protege os dados é o Row Level Security (só usuários logados).
   Os arquivos CSV e a planilha TOTVS nunca saem do navegador.
 
+## Vínculos no Excel
+
+Rode `supabase/vinculos_excel.sql` no SQL Editor (troque a senha antes). O app passa a espelhar a base original
+de vínculos na tabela `depara_base`, e a visão `vw_depara_completo` entrega a lista completa
+(base sem os itens excluídos + vínculos manuais, com o múltiplo calculado como no app).
+Passo a passo para ligar a planilha: [docs/EXCEL.md](docs/EXCEL.md).
+
 ## Publicar no GitHub Pages
 
 O app é um arquivo estático, então funciona no GitHub Pages. Em *Settings → Pages* escolha **GitHub Actions**
