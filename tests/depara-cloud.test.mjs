@@ -154,6 +154,13 @@ function fakeSupabase() {
     }
     if (opts.headers?.Authorization !== 'Bearer tok') return json(401, { message: 'JWT inválido' });
     const table = u.pathname.replace('/rest/v1/', '');
+    if (table === 'rpc/substituir_depara_base') {
+      if (db.semFuncao) return json(404, { code: 'PGRST202', message: 'Could not find the function' });
+      const body = JSON.parse(opts.body);
+      db.depara_base = body.itens;
+      db.app_settings.set('depara_base_info', { key: 'depara_base_info', value: body.info });
+      return json(200, body.itens.length);
+    }
     const store = db[table];
     const pk = table === 'app_settings' ? 'key' : 'id';
     if (opts.method === 'GET') return json(200, [...store.values()]);
@@ -384,4 +391,71 @@ test('De-Para: mesmo código de item de outro cliente com descrição diferente 
   });
   assert.equal(row.meta.codCBS, '');
   assert.equal(row.meta.ocSuggestions[0].codCBS, '000583');
+});
+
+// ---------- Base original espelhada na nuvem (lista completa para o Excel) ----------
+import { baseFingerprint, shouldPushBase, baseToDb } from '../src/storage/cloudRepository.js';
+
+const BASE = [
+  { codItem: '718619', descItem: 'cateter 22g', codCBS: '1742', descCBS: 'CATETER INSYTE 22G', mult: 1 },
+  { codItem: '30035', descItem: 'torneira 3 vias', codCBS: '006186', descCBS: 'TORNEIRA (100)(CA)', mult: 100 }
+];
+
+test('base: impressão digital muda quando a base muda e o CBS vai com 6 dígitos', () => {
+  assert.equal(baseFingerprint(BASE), baseFingerprint(BASE.map((b) => ({ ...b }))));
+  assert.notEqual(baseFingerprint(BASE), baseFingerprint([BASE[0]]));
+  assert.equal(baseToDb(BASE[0], 0).cod_cbs, '001742');
+  assert.equal(baseToDb({ codCBS: '1', mult: 0 }, 3).mult, null);
+});
+
+test('base: só sobrescreve a nuvem se ela estiver vazia ou se a base local foi importada depois', () => {
+  const cfg = { todasBases: BASE, todasBasesImportedAt: null };
+  assert.equal(shouldPushBase(cfg, null), true);
+  assert.equal(shouldPushBase(cfg, { hash: baseFingerprint(BASE) }), false);
+  assert.equal(shouldPushBase(cfg, { hash: 'outra', importedAt: '2026-12-01T00:00:00Z' }), false, 'base embutida não vence');
+  assert.equal(shouldPushBase({ ...cfg, todasBasesImportedAt: '2026-12-10T00:00:00Z' }, { hash: 'outra', importedAt: '2026-12-01T00:00:00Z' }), true);
+  assert.equal(shouldPushBase({ todasBases: [] }, null), false);
+});
+
+test('nuvem: ao entrar, a base original vai uma vez só para a nuvem', async () => {
+  const sb = fakeSupabase();
+  const seed = { ...SEED, todasBases: BASE };
+  const client = new SupabaseClient({ url: 'https://x.supabase.co', anonKey: 'anon', fetchImpl: sb.fetchImpl });
+  await client.signIn('ana@cbs.com', 'certa');
+  const repo = new HybridRepository({ local: new MemoryRepository(seed), seedData: seed, client });
+  const cfg = await repo.load();
+  assert.equal(sb.db.depara_base.length, 2);
+  assert.equal(sb.db.depara_base[0].cod_cbs, '001742');
+  assert.equal(repo.cloudBaseInfo.itens, 2);
+  assert.equal(repo.cloudBaseInfo.enviadoPor, 'ana@cbs.com');
+
+  const rpcCalls = () => sb.calls.filter((c) => c.includes('rpc/')).length;
+  await repo.save(cfg);
+  const repo2 = new HybridRepository({ local: new MemoryRepository(seed), seedData: seed, client });
+  await repo2.load();
+  assert.equal(rpcCalls(), 1, 'outro navegador com a mesma base não reenvia');
+
+  // Importar uma base nova (xlsm) troca a base da nuvem no próximo salvamento
+  cfg.todasBases = [...BASE, { codItem: '9', codCBS: '000009', mult: 2 }];
+  cfg.todasBasesImportedAt = new Date().toISOString();
+  await repo.save(cfg);
+  assert.equal(sb.db.depara_base.length, 3);
+  assert.equal(rpcCalls(), 2);
+});
+
+test('nuvem: banco sem a função da base segue funcionando sem erro', async () => {
+  const sb = fakeSupabase();
+  sb.db.semFuncao = true;
+  const seed = { ...SEED, todasBases: BASE };
+  const client = new SupabaseClient({ url: 'https://x.supabase.co', anonKey: 'anon', fetchImpl: sb.fetchImpl });
+  await client.signIn('ana@cbs.com', 'certa');
+  const statuses = [];
+  const repo = new HybridRepository({ local: new MemoryRepository(seed), seedData: seed, client, onStatus: (s) => statuses.push(s.mode) });
+  const cfg = await repo.load();
+  assert.equal(statuses.at(-1), 'cloud');
+  cfg.holidays = ['2026-12-25'];
+  await repo.save(cfg);
+  assert.equal(statuses.at(-1), 'cloud');
+  assert.equal(sb.calls.filter((c) => c.includes('rpc/')).length, 1, 'não insiste depois do primeiro 404');
+  await assert.rejects(repo.uploadBase(), /vinculos_excel\.sql/);
 });

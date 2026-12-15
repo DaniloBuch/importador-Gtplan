@@ -669,7 +669,7 @@ export class AdminModalController {
       this.bodyEl.innerHTML = '<div class="callout">Nuvem indisponível nesta versão.</div>';
       return;
     }
-    const { cfg, user, status, builtIn } = this.cloud.getState();
+    const { cfg, user, status, builtIn, baseInfo } = this.cloud.getState();
     const nVinculos = (this.getConfig().customDePara || []).length;
 
     const statusBox =
@@ -688,9 +688,15 @@ export class AdminModalController {
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
           <button type="button" class="btn btn-primary" id="btn-cloud-upload" title="Envia para a nuvem os vínculos e configurações que existem só neste navegador (não apaga nada lá)">Enviar dados deste navegador para a nuvem</button>
           <button type="button" class="btn" id="btn-cloud-reload">Atualizar da nuvem</button>
+          <button type="button" class="btn" id="btn-cloud-base" title="Substitui a base original de vínculos na nuvem pela deste navegador. É ela que aparece no Excel (visão vw_depara_completo).">Enviar base original para a nuvem</button>
           <button type="button" class="btn btn-danger-ghost" id="btn-cloud-logout" style="margin-left:auto;">Sair</button>
         </div>
-        <div class="sub-line">Projeto: <span class="mono">${esc(cfg.url)}</span></div>`
+        <div class="sub-line">Projeto: <span class="mono">${esc(cfg.url)}</span></div>
+        <div class="sub-line">${
+          baseInfo
+            ? `Base original na nuvem: ${Number(baseInfo.itens || 0).toLocaleString('pt-BR')} itens, enviada em ${esc(new Date(baseInfo.enviadoEm).toLocaleString('pt-BR'))}${baseInfo.enviadoPor ? ` por ${esc(baseInfo.enviadoPor)}` : ''}. É a lista completa (base + vínculos manuais) que o Excel lê.`
+            : 'A base original ainda não está na nuvem. Ela é enviada sozinha depois que o administrador rodar supabase/vinculos_excel.sql.'
+        }</div>`
           : `
         <form id="form-cloud" class="form-grid" autocomplete="on">
           ${
@@ -778,6 +784,10 @@ export class AdminModalController {
     on('#btn-cloud-upload', async () => {
       const r = await this.cloud.uploadLocal();
       this.showToast(`Enviado: ${r.vinculos} vínculo(s) e ${r.configuracoes} configuração(ões) que faltavam na nuvem.`, 'success');
+    });
+    on('#btn-cloud-base', async () => {
+      const info = await this.cloud.uploadBase();
+      this.showToast(`Base original enviada: ${Number(info.itens).toLocaleString('pt-BR')} itens.`, 'success');
     });
     on('#btn-cloud-reload', async () => {
       await this.cloud.reload();
@@ -891,6 +901,7 @@ export class AdminModalController {
           }));
         if (mapped.length) {
           config.todasBases = mapped;
+          config.todasBasesImportedAt = new Date().toISOString();
           nItens = mapped.length;
         }
       }

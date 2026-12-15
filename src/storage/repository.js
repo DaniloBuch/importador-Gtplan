@@ -46,6 +46,7 @@ export function createDefaultConfig(seedData) {
   return {
     version: 1,
     basesImportedAt: null, // preenchido só quando o usuário importa bases novas (XLSM / CSV de motivos)
+    todasBasesImportedAt: null, // quando a base de itens (aba todasBases do XLSM) foi importada; decide qual base vai para a nuvem
     todasBases: seedData.todasBases || [],
     hospitais: seedData.hospitais || [],
     frases: normalizeFrases(seedData.frases),
