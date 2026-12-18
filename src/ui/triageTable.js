@@ -613,6 +613,9 @@ export class TriageTableController {
     const chips = [];
     if (!meta.hasDePara) chips.push('<span class="chip chip-danger">Sem De-Para</span>');
     if (meta.needsMotivo) chips.push('<span class="chip chip-warn">Sem Motivo</span>');
+    for (const a of meta.alertas || []) {
+      chips.push(`<span class="chip chip-${a.nivel}" title="${esc(a.title)}">${esc(a.label)}</span>`);
+    }
     if (meta.motiveConfidence === 'review' || meta.motiveConfidence === 'suggested') {
       chips.push(
         `<span class="chip chip-info" title="${meta.motiveConfidence === 'review' ? 'Mais de um motivo possível para este cliente' : 'Motivo sugerido por similaridade'}">${meta.motiveConfidence === 'review' ? 'Revisar motivo' : 'Motivo sugerido'}</span>`
@@ -632,6 +635,38 @@ export class TriageTableController {
         rest.length ? `<span class="chip chip-neutral" title="${esc(rest.join(' · '))}">+${rest.length}</span>` : ''
       }</div>
     `;
+  }
+
+  /** Linha curta com a situação do pedido / rastreio da transportadora (aba Bimestre) e os links. */
+  _logisticaHtml(meta) {
+    const l = meta.logistica;
+    if (!l) return '';
+    const late = (meta.alertas || []).some((a) => a.tipo === 'atraso');
+    const LABELS = {
+      entregue: () => `Entregue${l.entregueEm ? ` ${l.entregueEm}` : ''}`,
+      ressalva: () => `Entregue c/ ressalva${l.entregueEm ? ` ${l.entregueEm}` : ''}`,
+      recusa: () => 'Recusada no recebimento',
+      devolucao: () => 'Em devolução',
+      ocorrencia: () => 'Ocorrência no transporte',
+      em_transito: () => (late ? `Atrasada · era ${l.previsao}` : `Em trânsito${l.previsao ? ` · ${l.previsao}` : ''}`)
+    };
+    // Sem rastreio útil: mostra a situação do pedido no TOTVS (ex.: "Aguardando separação")
+    const text = LABELS[l.categoria]?.() || l.situacao || l.status;
+    if (!text) return '';
+    const tone = { entregue: 'ok', ressalva: 'warn', recusa: 'bad', devolucao: 'bad', ocorrencia: 'warn' }[l.categoria] || (late ? 'warn' : '');
+    const title = [
+      l.situacao && `Situação no TOTVS: ${l.situacao}`,
+      l.transportadora && `Transportadora: ${l.transportadora}`,
+      l.status && `Status: ${l.status}`,
+      l.previsao && `Previsão da transportadora: ${l.previsao}`
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const links = [
+      l.rastreioUrl && `<a href="${esc(l.rastreioUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir o rastreio da transportadora">Rastrear</a>`,
+      l.comprovanteUrl && `<a href="${esc(l.comprovanteUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir o comprovante de entrega">Comprovante</a>`
+    ].filter(Boolean);
+    return `<div class="cell-sub log-line ${tone ? `log-${tone}` : ''}" title="${esc(title)}">${icon('truck')}<span class="truncate">${esc(text)}</span>${links.join('')}</div>`;
   }
 
   _renderEmpty() {
@@ -731,6 +766,7 @@ export class TriageTableController {
             <td title="${esc(`${raw['Cód. Item']} — ${raw['Desc. Item']}`)}">
               <div class="truncate"><span class="mono">${esc(raw['Cód. Item'])}</span> ${esc(raw['Desc. Item'])}</div>
               <div class="cell-sub">Atual: <span class="mono">${esc(raw['Prev. Entrega Atual'] || '—')}</span></div>
+              ${this._logisticaHtml(meta)}
             </td>
             <td class="cbs-cell">${cbsCell}</td>
             <td class="num mono">${esc(raw['Qtd. Pendente'])}</td>

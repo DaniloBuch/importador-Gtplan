@@ -4,7 +4,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 
 ## Funcionalidades
 
-- **Ingestão Drag & Drop em memória:** lê o CSV novo do GTplan (24 colunas) e a planilha `bimestreamil.xlsx` diretamente no navegador (leitor XLSX seletivo zero-dependência para `Dados Simplificados`, `AjusteRemessa`, `SemContrato`, `LojasNoGtplan` e `leadtime`).
+- **Ingestão Drag & Drop em memória:** lê o CSV novo do GTplan (24 colunas) e a planilha `bimestreamil.xlsx` diretamente no navegador (leitor XLSX seletivo zero-dependência para `Dados Simplificados`, `Bimestre`, `AjusteRemessa`, `SemContrato`, `LojasNoGtplan` e `leadtime`).
 - **Cruzamento multi-cliente:**
   - De-Para de itens em cascata (`customDePara` por cliente → `todasBases` → fallback de CBS de 6 dígitos).
   - Busca de OC no TOTVS priorizando `Núm. OC` → `Cód. OC Externo` (ignorando `0`/vazio) → tokens numéricos em `Msg. Nota`.
@@ -20,7 +20,29 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Modo offline (arquivo único):** abra `dist/gtplan-followup.html` diretamente no navegador.
 - **Servidor local:** execute `start.bat` (ou `node server.mjs`) e acesse `http://127.0.0.1:4173/`.
 - **Gerar bundle após alterações em `src/`:** `node build.mjs`
-- **Rodar testes automatizados:** `node --test tests/engine.test.mjs`
+- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs`
+
+## Rastreio da transportadora (aba Bimestre)
+
+Quando o `bimestreamil.xlsx` tem a aba **Bimestre** (cabeçalho na linha 2), o app lê a **Situação** do pedido no TOTVS
+e o rastreio da transportadora (**Status Transportadora**, **Previsão Entrega**, **Entregue Em** e os links de
+**Rastreio**/**Comprovante**). O rastreio só é usado quando é da mesma NF que vai na resposta. Sem a aba, nada muda.
+
+| Situação | Resposta |
+| --- | --- |
+| Transportadora confirmou a entrega | `Entregue em dd/mm, sob NF X` e Nova Prev. = data real (com ressalva: `Entregue com ressalva em dd/mm…`) |
+| Em trânsito, previsão ainda não venceu | `Entrega prevista para dd/mm` com a previsão da transportadora |
+| Em trânsito, previsão vencida há até 7 dias | `Em transito com atraso na transportadora, entrega prevista para <próximo dia útil>` |
+| Previsão vencida há mais de 7 dias sem baixa | regra antiga por prazo + aviso **Conferir entrega** (o status costuma estar parado) |
+| Recusa / devolução | `Entrega recusada no recebimento em dd/mm, NF X` / `NF X em devolucao pela transportadora` |
+| Situação "Faturado parcial; …" | `Entrega parcial em dd/mm, sob NF X. Saldo restante em falta…` (previsão do saldo pela coluna Ruptura) |
+| Situação "Resíduo eliminado" | `Item nao sera atendido (saldo eliminado), favor cancelar a OC` |
+| Sem NF, consulta falhou ou NF não localizada | regra antiga por prazo (SLA + 3 dias) |
+
+Esses casos aparecem no cartão **Ocorrências** e como etiquetas na coluna Status. A coluna do item mostra a situação
+do pedido ou o rastreio, com os links para conferir. As intenções novas (entrega parcial, recusa/devolução e atraso
+na transportadora) já reconhecem os motivos "11. Entrega parcial", "12. Recusa no recebimento" e
+"2. Atraso na entrega" (ou "Problemas com transportadora"); confira em **Revisar motivos**.
 
 ## Vincular mais de um código CBS a um item
 

@@ -17,13 +17,15 @@ import {
   parseGtplanCsv,
   sanitizeCsvFilename
 } from '../src/core/csv.js';
-import { MotiveResolver, inferSlugFromObservationText } from '../src/core/motiveResolver.js';
-import { readWorkbookSheets, rowsToObjects } from '../src/core/xlsxReader.js';
+import { INTENT_SLUGS, MotiveResolver, inferSlugFromObservationText } from '../src/core/motiveResolver.js';
+import { readWorkbookSheets } from '../src/core/xlsxReader.js';
 import {
+  TOTVS_SHEET_NAMES,
   buildDeParaIndex,
   buildHospitalIndex,
   indexTotvsWorkbook,
-  processFollowUpBatch
+  processFollowUpBatch,
+  totvsSheetsToObjects
 } from '../src/core/ruleEngine.js';
 
 
@@ -108,7 +110,7 @@ test('motiveResolver: resolves exact client codes, flags duplicates for review, 
 
   // Matriz tabular detalhada para tela de Revisão de Motivos
   const flatRows = resolver.buildFlatReviewRows(['33']);
-  assert.equal(flatRows.length, 12);
+  assert.equal(flatRows.length, INTENT_SLUGS.length);
   assert.ok(flatRows[0].trigger.length > 0);
   assert.ok(flatRows[0].obsExample.length > 0);
   assert.equal(flatRows[0].codCliente, '33');
@@ -312,17 +314,13 @@ test('integration: arquivos reais preenchem NF, previsão e motivo', { skip: !RE
   const csvName = files.find((n) => /\.csv$/i.test(n));
   assert.ok(xlsxName && csvName, `Esperado bimestreamil*.xlsx e um .csv em ${REF_DIR}`);
 
-  const sheetsRaw = await readWorkbookSheets(new Uint8Array(await fs.readFile(path.join(REF_DIR, xlsxName))), [
-    'Dados Simplificados',
-    'AjusteRemessa',
-    'SemContrato',
-    'LojasNoGtplan',
-    'leadtime'
-  ]);
+  const sheetsRaw = await readWorkbookSheets(
+    new Uint8Array(await fs.readFile(path.join(REF_DIR, xlsxName))),
+    TOTVS_SHEET_NAMES,
+    { maxCols: 40 }
+  );
   assert.ok(sheetsRaw['Dados Simplificados']?.length > 10, 'Dados Simplificados deve conter linhas');
-  const sheets = {};
-  for (const k of Object.keys(sheetsRaw)) sheets[k] = rowsToObjects(sheetsRaw[k], 1);
-  const totvsIdx = indexTotvsWorkbook(sheets);
+  const totvsIdx = indexTotvsWorkbook(totvsSheetsToObjects(sheetsRaw));
   // OC pode vir da coluna OC (Amil) ou escrita na Msg. Nota (Dasa)
   assert.ok(totvsIdx.byOc.size > 0, 'Dados Simplificados indexados por OC (coluna OC ou Msg. Nota)');
 
