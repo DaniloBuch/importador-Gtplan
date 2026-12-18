@@ -261,7 +261,21 @@ export function parseWorksheetRows(xml, sharedStrings, options = {}) {
 }
 
 /**
+ * Linha (número do Excel) do cabeçalho: a primeira, entre as `maxScan` iniciais, que tem todos os nomes pedidos.
+ * Útil para abas com título/botões acima do cabeçalho (ex.: "Bimestre", cabeçalho na linha 2).
+ */
+export function findHeaderRow(parsedRows, requiredNames = [], maxScan = 10) {
+  const wanted = requiredNames.map((n) => String(n).trim().toLowerCase());
+  for (const r of parsedRows.slice(0, maxScan)) {
+    const cells = new Set(r.cells.map((c) => String(c ?? '').trim().toLowerCase()));
+    if (wanted.every((w) => cells.has(w))) return r.excelRowNum;
+  }
+  return null;
+}
+
+/**
  * Converte linhas esparsas em array de objetos usando uma linha de cabeçalho.
+ * Células com hyperlink (ex.: "Rastreio", "Comprovante") vêm em `obj.__links[cabeçalho]`.
  */
 export function rowsToObjects(parsedRows, headerExcelRow = 1) {
   const hdrIdx = parsedRows.findIndex((r) => r.excelRowNum === headerExcelRow);
@@ -280,6 +294,7 @@ export function rowsToObjects(parsedRows, headerExcelRow = 1) {
       const v = r.cells[c] !== undefined ? String(r.cells[c]) : '';
       if (v !== '') nonEmpty = true;
       obj[h] = v;
+      if (r.links?.[c]) (obj.__links ||= {})[h] = r.links[c];
     }
     if (nonEmpty) out.push(obj);
   }
@@ -287,9 +302,39 @@ export function rowsToObjects(parsedRows, headerExcelRow = 1) {
 }
 
 /**
- * Lê um workbook XLSX/XLSM carregando apenas as abas em `targetSheetNames` (case-insensitive).
+ * Liga os hyperlinks externos da aba às linhas já lidas (row.links[coluna] = url).
+ * Só links para fora do arquivo (r:id); links internos (location) são ignorados.
  */
-export async function readWorkbookSheets(arrayBufferOrUint8, targetSheetNames = []) {
+function attachHyperlinks(rows, sheetXml, relsXml) {
+  const hlStart = sheetXml.indexOf('<hyperlinks>');
+  if (hlStart < 0 || !relsXml) return;
+  const hlEnd = sheetXml.indexOf('</hyperlinks>', hlStart);
+  const block = sheetXml.slice(hlStart, hlEnd < 0 ? undefined : hlEnd);
+
+  const targets = new Map();
+  for (const m of relsXml.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = m[0].match(/\bId="([^"]+)"/);
+    const tgt = m[0].match(/\bTarget="([^"]+)"/);
+    if (id && tgt) targets.set(id[1], decodeXmlEntities(tgt[1]));
+  }
+
+  const byRowNum = new Map(rows.map((r) => [r.excelRowNum, r]));
+  for (const m of block.matchAll(/<hyperlink\b[^>]*>/g)) {
+    const ref = m[0].match(/\bref="([A-Z]+)(\d+)/);
+    const rid = m[0].match(/\br:id="([^"]+)"/);
+    if (!ref || !rid) continue;
+    const url = targets.get(rid[1]);
+    const row = byRowNum.get(Number(ref[2]));
+    if (!url || !row || !/^https?:\/\//i.test(url)) continue;
+    (row.links ||= {})[colLettersToIndex(ref[1])] = url;
+  }
+}
+
+/**
+ * Lê um workbook XLSX/XLSM carregando apenas as abas em `targetSheetNames` (case-insensitive).
+ * @param {Object} [options] repassado a parseWorksheetRows (ex.: { maxCols: 40 })
+ */
+export async function readWorkbookSheets(arrayBufferOrUint8, targetSheetNames = [], options = {}) {
   const zipIndex = indexZipEntries(arrayBufferOrUint8);
   const wbXml = await readZipEntryText(zipIndex, 'xl/workbook.xml');
   const relsXml = await readZipEntryText(zipIndex, 'xl/_rels/workbook.xml.rels');
@@ -332,7 +377,13 @@ export async function readWorkbookSheets(arrayBufferOrUint8, targetSheetNames = 
   for (const [name, entryPath] of sheetMap.entries()) {
     const sheetXml = await readZipEntryText(zipIndex, entryPath);
     if (sheetXml) {
-      result[name] = parseWorksheetRows(sheetXml, sharedStrings);
+      const rows = parseWorksheetRows(sheetXml, sharedStrings, options);
+      if (sheetXml.includes('<hyperlinks>')) {
+        // xl/worksheets/sheet1.xml -> xl/worksheets/_rels/sheet1.xml.rels
+        const relsPath = entryPath.replace(/([^/]+)$/, '_rels/$1.rels');
+        attachHyperlinks(rows, sheetXml, await readZipEntryText(zipIndex, relsPath));
+      }
+      result[name] = rows;
     }
   }
 

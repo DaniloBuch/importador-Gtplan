@@ -6,8 +6,26 @@ export const INTENT_SLUGS = [
   {
     slug: 'desc_entregue',
     label: 'Pedido Entregue',
-    trigger: 'NF emitida e prazo de entrega (SLA + 3 dias) já vencido',
-    obsExample: 'dd/mm: Entregue, sob NF XXXXX'
+    trigger: 'Transportadora confirmou a entrega (sem rastreio: NF emitida e prazo SLA + 3 dias já vencido)',
+    obsExample: 'dd/mm: Entregue em dd/mm, sob NF XXXXX'
+  },
+  {
+    slug: 'desc_entrega_parcial',
+    label: 'Entrega / Faturamento Parcial',
+    trigger: 'Situação no TOTVS "Faturado parcial": parte da OC saiu em NF e o saldo ficou pendente',
+    obsExample: 'dd/mm: Entrega parcial em dd/mm, sob NF XXXXX. Saldo restante em falta, sem previsao de normalizacao'
+  },
+  {
+    slug: 'desc_recusa',
+    label: 'Recusa / Devolução',
+    trigger: 'Transportadora informa recusa no recebimento ou mercadoria em devolução',
+    obsExample: 'dd/mm: Entrega recusada no recebimento em dd/mm, NF XXXXX'
+  },
+  {
+    slug: 'desc_transportadora',
+    label: 'Atraso na Transportadora',
+    trigger: 'NF em trânsito e a previsão da transportadora venceu há até 7 dias',
+    obsExample: 'dd/mm: Em transito com atraso na transportadora, entrega prevista para dd/mm'
   },
   {
     slug: 'desc_faturado',
@@ -88,7 +106,48 @@ export function normalizeText(str) {
     .trim();
 }
 
+/**
+ * Motivos que valem como correspondência exata para as intenções criadas com o rastreio da transportadora.
+ * Complementam o mapa da aba Parametros (que não tem essas intenções); o mapa do usuário continua valendo.
+ */
+export const DEFAULT_SLUG_MAP = [
+  { slug: 'desc_entrega_parcial', desc: '11. Fornecedor: Entrega parcial' },
+  { slug: 'desc_entrega_parcial', desc: '11 - Entrega parcial' },
+  { slug: 'desc_recusa', desc: '12. Unidade: Recusa no recebimento' },
+  { slug: 'desc_recusa', desc: '12 - Recusa no recebimento' },
+  { slug: 'desc_transportadora', desc: '2. Fornecedor: Atraso na entrega' },
+  { slug: 'desc_transportadora', desc: '2 - Atraso do Fornecedor' },
+  { slug: 'desc_transportadora', desc: 'Fornecedor - Problemas com transportadora' },
+  { slug: 'desc_transportadora', desc: 'Fornecedor: Problemas com Transportadora (Informar o Prazo)' }
+];
+
 const KEYWORD_RULES = {
+  desc_entrega_parcial: [
+    ['entrega parcial', 10],
+    ['faturamento parcial', 10],
+    ['recebido parcial', 9],
+    ['recebimento parcial', 9],
+    ['parcialmente', 8],
+    ['atendimento em rateio', 7],
+    ['parcial', 6]
+  ],
+  desc_recusa: [
+    ['recusa no recebimento', 10],
+    ['nf recusada', 10],
+    ['devolucao recusa', 10],
+    ['recusado devolvido', 10],
+    ['processo de devolucao', 9],
+    ['devolucao', 8],
+    ['recusa', 7]
+  ],
+  desc_transportadora: [
+    ['problemas com transportadora', 10],
+    ['problemas com a transportadora', 10],
+    ['atraso na entrega', 8],
+    ['atraso do fornecedor', 7],
+    ['transportadora', 6],
+    ['atraso', 5]
+  ],
   desc_entregue: [
     ['produto entregue', 10],
     ['pedido entregue', 10],
@@ -205,6 +264,11 @@ export function inferSlugFromObservationText(text) {
   const norm = normalizeText(text);
   if (!norm) return null;
   if (norm.includes('descontinuado')) return 'desc_descontinuado';
+  if (norm.includes('entrega parcial') || norm.includes('faturamento parcial')) return 'desc_entrega_parcial';
+  if (norm.includes('entrega recusada') || norm.includes('recusada no recebimento') || norm.includes('devolucao')) {
+    return 'desc_recusa';
+  }
+  if (norm.includes('atraso na transportadora')) return 'desc_transportadora';
   if (
     norm.includes('fora de contrato') ||
     norm.includes('portfolio') ||
@@ -248,7 +312,7 @@ export class MotiveResolver {
 
     // Mapa normalizado desc -> Set<slug> vindo da aba Parametros
     this.exactDescToSlugs = new Map();
-    for (const item of motiveSlugMap) {
+    for (const item of [...DEFAULT_SLUG_MAP, ...(motiveSlugMap || [])]) {
       const n = normalizeText(item.desc);
       if (!n || !item.slug) continue;
       if (!this.exactDescToSlugs.has(n)) this.exactDescToSlugs.set(n, new Set());

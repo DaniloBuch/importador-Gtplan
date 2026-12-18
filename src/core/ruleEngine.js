@@ -9,12 +9,37 @@ import {
   diffCalendarDays,
   formatBRDate,
   formatShortBRDate,
+  makeUtcDate,
   maxDate,
   parseAnyDate,
   todayUtc
 } from './dates.js';
 import { GTPLAN_COLUMNS } from './csv.js';
 import { MotiveResolver, normalizeText } from './motiveResolver.js';
+import { findHeaderRow, rowsToObjects } from './xlsxReader.js';
+
+/** Abas da planilha bimestreamil.xlsx usadas pelo app. */
+export const TOTVS_SHEET_NAMES = ['Dados Simplificados', 'AjusteRemessa', 'SemContrato', 'LojasNoGtplan', 'leadtime', 'Bimestre'];
+
+/**
+ * Previsão da transportadora vencida há mais que isso (dias corridos) sem baixa de entrega:
+ * o status é tratado como parado/desatualizado (a regra por prazo decide e a linha vai para conferência).
+ */
+export const CARRIER_STALE_DAYS = 7;
+
+/**
+ * Converte as abas lidas pelo xlsxReader em objetos por cabeçalho.
+ * A "Bimestre" tem título acima do cabeçalho (linha 2); as demais começam na linha 1.
+ */
+export function totvsSheetsToObjects(sheetsRaw = {}) {
+  const out = {};
+  for (const name of TOTVS_SHEET_NAMES) {
+    const rows = sheetsRaw[name] || [];
+    const header = name === 'Bimestre' ? findHeaderRow(rows, ['Pedido', 'Produto', 'Nota Fiscal']) ?? 2 : 1;
+    out[name] = rowsToObjects(rows, header);
+  }
+  return out;
+}
 
 function parsePtBrNumber(val) {
   if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
@@ -82,12 +107,112 @@ export function stripDatePrefix(obs) {
   return s;
 }
 
+/**
+ * Classifica o texto livre do "Status Transportadora" (Medicalog, Quick, SSW, Minuano...).
+ * @returns {'entregue'|'ressalva'|'recusa'|'devolucao'|'em_transito'|'ocorrencia'|'sem_info'}
+ *   entregue    entrega confirmada ("Entregue Em" preenchido ou texto de entrega realizada)
+ *   ressalva    entregue com restrição, ressalva ou parcial
+ *   recusa      cliente recusou o recebimento
+ *   devolucao   mercadoria voltando (devolução)
+ *   em_transito NF com a transportadora, ainda não entregue
+ *   ocorrencia  problema no transporte (avaria, extravio, pedido cancelado na transportadora...)
+ *   sem_info    sem NF, consulta falhou, NF não localizada ou status não confiável
+ */
+export function classifyCarrierStatus(status, { entregueEm = null, previsao = null } = {}) {
+  const s = normalizeText(status);
+  if (!s) return entregueEm ? 'entregue' : 'sem_info';
+  // "CONFERIR: SSW devolveu a NF 123": a consulta trouxe outra NF, então o status não é desta
+  if (/^conferir\b/.test(s)) return 'sem_info';
+  if (/\bdevoluc|\bdevolvid/.test(s)) return 'devolucao';
+  if (/\brecus/.test(s)) return 'recusa';
+  if (/ressalva|restricao|parcial/.test(s)) return 'ressalva';
+  if (entregueEm) return 'entregue';
+  if (/avaria|extravi|sinistr|roubo|cancelad|retid|apreendid|endereco|ausente|fechad|reentrega|impedid/.test(s)) return 'ocorrencia';
+  if (/entrega realizada|mercadoria entregue|realizada normalmente|comprovante de entrega|^entregue\b/.test(s)) return 'entregue';
+  if (/sem nf|falha na consulta|sem ocorrencia|nao localizad|nao mapead|nao encontrad/.test(s)) return 'sem_info';
+  if (/ainda nao entregue|chegada|saida|rota|transferencia|transporte|conhecimento|\bcte\b|despacho|transbordo|coleta|transito|unidade|embarque|descarregamento/.test(s)) {
+    return 'em_transito';
+  }
+  return previsao ? 'em_transito' : 'sem_info';
+}
+
+/** Acha o nome real de cada coluna no cabeçalho, sem depender de acento ou maiúsculas. */
+function pickColumns(rows, aliases) {
+  const byNorm = new Map(Object.keys(rows[0] || {}).map((k) => [normalizeText(k), k]));
+  const out = {};
+  for (const [field, names] of Object.entries(aliases)) {
+    out[field] = names.map((n) => byNorm.get(normalizeText(n))).find(Boolean) || null;
+  }
+  return out;
+}
+
+const BIMESTRE_COLUMNS = {
+  pedido: ['Pedido'],
+  produto: ['Produto'],
+  nf: ['Nota Fiscal'],
+  situacao: ['Situação'],
+  transportadora: ['Transportadora'],
+  status: ['Status Transportadora'],
+  ultimaOcorrencia: ['Última Ocorrência'],
+  previsao: ['Previsão Entrega', 'Previsão de Entrega'],
+  entregueEm: ['Entregue Em'],
+  rastreio: ['Rastreio'],
+  comprovante: ['Comprovante']
+};
+
+/**
+ * Aba "Bimestre": situação do pedido no TOTVS e rastreio da transportadora, por Pedido|Produto.
+ * @returns {Map<string, object[]>}
+ */
+export function indexLogistica(bimestreRows = []) {
+  const out = new Map();
+  if (!bimestreRows.length) return out;
+  const col = pickColumns(bimestreRows, BIMESTRE_COLUMNS);
+  const get = (row, f) => (col[f] ? String(row[col[f]] ?? '').trim() : '');
+  const link = (row, f) => (col[f] && row.__links?.[col[f]]) || '';
+
+  for (const row of bimestreRows) {
+    const pedido = get(row, 'pedido');
+    const produto = pad6(get(row, 'produto'));
+    if (!pedido || !produto) continue;
+    const status = get(row, 'status');
+    const entregueEm = parseAnyDate(get(row, 'entregueEm'));
+    const previsao = parseAnyDate(get(row, 'previsao'));
+    const nfDigits = stripLeadingZeros(get(row, 'nf'));
+    const info = {
+      nf: /^\d+$/.test(nfDigits) && nfDigits !== '0' ? nfDigits : '',
+      situacao: get(row, 'situacao'),
+      transportadora: get(row, 'transportadora').replace(/^\d+\s+/, ''),
+      status,
+      ultimaOcorrencia: parseAnyDate(get(row, 'ultimaOcorrencia')),
+      previsao,
+      entregueEm,
+      rastreioUrl: link(row, 'rastreio'),
+      comprovanteUrl: link(row, 'comprovante'),
+      categoria: classifyCarrierStatus(status, { entregueEm, previsao })
+    };
+    const k = `${pedido}|${produto}`;
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(info);
+  }
+  return out;
+}
+
+/** Mesma OC/produto pode ter mais de um item no pedido: fica com o da mesma NF. */
+function pickLogistica(list, notaFiscal) {
+  if (!list?.length) return null;
+  const nf = stripLeadingZeros(notaFiscal);
+  const nfKey = /^\d+$/.test(nf) && nf !== '0' ? nf : '';
+  return list.find((l) => l.nf === nfKey) || list[0];
+}
+
 export function indexTotvsWorkbook(sheets) {
   const dadosSimp = sheets['Dados Simplificados'] || [];
   const ajusteRem = sheets['AjusteRemessa'] || [];
   const semContrato = sheets['SemContrato'] || [];
   const lojasGtplan = sheets['LojasNoGtplan'] || [];
   const leadtimeSheet = sheets['leadtime'] || [];
+  const logByPedProd = indexLogistica(sheets['Bimestre'] || []);
 
   const byProdOc = new Map();
   const byProdToken = new Map();
@@ -117,8 +242,10 @@ export function indexTotvsWorkbook(sheets) {
       oc,
       valorUnit: parsePtBrNumber(row['Valor Unit']),
       qntdEmbalagem: Math.max(1, parsePtBrNumber(row['Qntd Embalagem']) || 1),
-      rupturaRaw: String(row['Ruptura'] ?? '').trim()
+      rupturaRaw: String(row['Ruptura'] ?? '').trim(),
+      logistica: null
     };
+    parsedRow.logistica = pickLogistica(logByPedProd.get(`${pedido}|${produto}`), parsedRow.notaFiscal);
 
     if (produto && parsedRow.descrProdut && !descByProduto.has(produto)) {
       descByProduto.set(produto, parsedRow.descrProdut);
@@ -203,10 +330,12 @@ export function indexTotvsWorkbook(sheets) {
     semContratoByCbs,
     lojasByClienteLoja,
     leadtimeUF,
+    hasLogistica: logByPedProd.size > 0,
     stats: {
       dadosSimplificados: dadosSimp.length,
       ajusteRemessa: ajusteRem.length,
-      semContrato: semContrato.length
+      semContrato: semContrato.length,
+      bimestre: (sheets['Bimestre'] || []).length
     }
   };
 }
@@ -655,6 +784,51 @@ function formatRupturaObs(rupturaRaw, today) {
   return `${formatShortBRDate(today)}: Item em falta. Previsao de normalizacao para ${s}`;
 }
 
+const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+
+/**
+ * Data de normalização da coluna "Ruptura" ("23/dez", "05/01", "Previsto 17/12").
+ * Sem ano: usa o ano corrente, ou o seguinte se a data ficar muito no passado (virada de ano).
+ */
+export function parseRupturaDate(text, today) {
+  const s = String(text ?? '').trim().toLowerCase();
+  if (!s) return null;
+  const full = parseAnyDate(s);
+  if (full) return full;
+  const m = s.match(/(\d{1,2})\s*\/\s*(\d{1,2}|[a-zç]{3})/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = /^\d+$/.test(m[2]) ? Number(m[2]) : MESES[m[2]];
+  if (!month || !today) return null;
+  let d = makeUtcDate(today.getUTCFullYear(), month, day);
+  if (d && diffCalendarDays(today, d) > 90) d = makeUtcDate(today.getUTCFullYear() + 1, month, day);
+  return d;
+}
+
+/** Complemento da observação de faturamento parcial: o que aconteceu com o saldo. */
+function saldoParcialText(situacaoNorm, rupturaRaw, today) {
+  if (situacaoNorm.includes('eliminad')) return 'Saldo restante cancelado';
+  if (situacaoNorm.includes('sem saldo')) {
+    const volta = parseRupturaDate(rupturaRaw, today);
+    return volta && volta.getTime() >= today.getTime()
+      ? `Saldo restante em falta, previsao de normalizacao para ${formatShortBRDate(volta)}`
+      : 'Saldo restante em falta, sem previsao de normalizacao';
+  }
+  if (/separa|conferencia|faturar|liberacao/.test(situacaoNorm)) return 'Saldo restante em separacao';
+  return 'Saldo restante pendente';
+}
+
+const ALERTAS = {
+  recusa: { nivel: 'danger', label: 'Recusa', help: 'A transportadora informa recusa no recebimento.' },
+  devolucao: { nivel: 'danger', label: 'Devolução', help: 'A transportadora informa mercadoria em devolução.' },
+  residuo: { nivel: 'danger', label: 'Saldo eliminado', help: 'O TOTVS eliminou o saldo deste item: ele não será entregue.' },
+  parcial: { nivel: 'warn', label: 'Fat. parcial', help: 'Parte da OC saiu em NF e o saldo ficou pendente no TOTVS.' },
+  ressalva: { nivel: 'warn', label: 'Ressalva', help: 'Entrega com ressalva, restrição ou parcial na transportadora.' },
+  atraso: { nivel: 'warn', label: 'Atraso transp.', help: 'A previsão de entrega da transportadora já passou.' },
+  ocorrencia: { nivel: 'warn', label: 'Ocorrência transp.', help: 'A transportadora registrou um problema no transporte.' },
+  conferir: { nivel: 'info', label: 'Conferir entrega', help: 'O rastreio diz "não entregue", mas a previsão venceu há muitos dias: confira no rastreio.' }
+};
+
 /**
  * Processa todo o lote CSV na memória aplicando o motor de regras completo.
  */
@@ -723,12 +897,47 @@ export function processFollowUpBatch(csvRows, context) {
     }
     const dtNfOut = dtNfDate ? formatBRDate(dtNfDate) : (raw['Dt. NF'] || '');
 
+    // 1b. Logística (aba Bimestre): situação do pedido no TOTVS + rastreio da transportadora.
+    //     O rastreio só vale se for da mesma NF que vai na resposta.
+    const log = totvsRow?.logistica || null;
+    const situacaoNorm = normalizeText(log?.situacao);
+    const isParcial = situacaoNorm.startsWith('faturado parcial');
+    const isResiduo = !isParcial && situacaoNorm.includes('residuo eliminado');
+    const rastreio = log && numNfNum > 0 && log.nf === String(numNfNum) ? log : null;
+    let carrierCat = rastreio?.categoria || 'sem_info';
+    let carrierLate = false;
+    let carrierStaleDays = 0;
+    if (carrierCat === 'em_transito' && rastreio.previsao) {
+      const lateDays = diffCalendarDays(today, rastreio.previsao);
+      if (lateDays > CARRIER_STALE_DAYS) {
+        // Previsão vencida há muito tempo sem baixa: status parado, decide pela regra de prazo
+        carrierStaleDays = lateDays;
+        carrierCat = 'sem_info';
+      } else if (lateDays > 0) {
+        carrierLate = true;
+      }
+    }
+    const delivered = carrierCat === 'entregue' || carrierCat === 'ressalva';
+    const deliveredAt = delivered ? rastreio.entregueEm || rastreio.ultimaOcorrencia || null : null;
+
     // 2. Nova Prev. Entrega
     let novaPrevDate = prevAtual;
     if (totvsRow) {
       const aj = numNfNum > 0 ? totvsIdx?.ajusteRemessaByNf?.get(String(numNfNum)) : null;
-      if (aj) {
+      if (isParcial && numNfNum > 0) {
+        // O que falta entregar é o saldo: previsão de normalização + SLA, ou a de um pedido ainda sem NF
+        const volta = parseRupturaDate(totvsRow.rupturaRaw, today);
+        novaPrevDate = volta && volta.getTime() >= today.getTime()
+          ? addWorkdays(volta, sla, holidaySet)
+          : maxDate(addWorkdays(today, sla, holidaySet), totvsRow.dataEntrega) || prevAtual;
+      } else if (deliveredAt) {
+        // Entrega confirmada pela transportadora: a data real vence qualquer estimativa
+        novaPrevDate = deliveredAt;
+      } else if (aj) {
         novaPrevDate = aj.date;
+      } else if (carrierCat === 'em_transito' && rastreio.previsao) {
+        // Previsão da própria transportadora; se já venceu, próximo dia útil
+        novaPrevDate = carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao;
       } else if (numNfNum > 0) {
         const dtTrab = dtNfDate ? addWorkdays(dtNfDate, sla, holidaySet) : null;
         novaPrevDate = maxDate(dtTrab, totvsRow.dataEntrega) || prevAtual;
@@ -810,9 +1019,11 @@ export function processFollowUpBatch(csvRows, context) {
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
-    // 6. Árvore de Decisão (12 prioridades)
+    // 6. Árvore de Decisão
     let slug = '';
     let generatedObs = '';
+    const nfRef = numNfOut;
+    const em = (d) => (d ? ` em ${formatShortBRDate(d)}` : '');
 
     if (descontinuado) {
       slug = 'desc_descontinuado';
@@ -823,12 +1034,38 @@ export function processFollowUpBatch(csvRows, context) {
     } else if (naoRecebido) {
       slug = 'desc_nao_recebido';
       generatedObs = `${todayShort}: Pedido nao migrou no ARIBA`;
+    } else if (isResiduo && numNfNum === 0) {
+      // TOTVS eliminou o saldo: o item não vai ser entregue
+      slug = 'desc_cancelado';
+      generatedObs = /cancel|elimin|fora de contrato|portfolio/.test(obsNorm)
+        ? obsAntiga
+        : `${todayShort}: Item nao sera atendido (saldo eliminado), favor cancelar a OC`;
     } else if (obsCaixaria) {
       slug = 'desc_embalagem';
       generatedObs = obsValor ? `${obsCaixaria} e ${obsValor}` : obsCaixaria;
     } else if (obsValor.includes('valor')) {
       slug = 'desc_valor';
       generatedObs = obsValor;
+    } else if (carrierCat === 'recusa') {
+      slug = 'desc_recusa';
+      generatedObs = `${todayShort}: Entrega recusada no recebimento${em(rastreio.ultimaOcorrencia || rastreio.entregueEm)}, NF ${nfRef}`;
+    } else if (carrierCat === 'devolucao') {
+      slug = 'desc_recusa';
+      generatedObs = `${todayShort}: NF ${nfRef} em devolucao pela transportadora`;
+    } else if (isParcial && numNfNum > 0) {
+      slug = 'desc_entrega_parcial';
+      const transito = carrierCat === 'em_transito' && rastreio.previsao
+        ? `, em transito com previsao para ${formatShortBRDate(carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao)}`
+        : '';
+      const head = delivered
+        ? `Entrega parcial${em(deliveredAt)}, sob NF ${nfRef}`
+        : `Faturamento parcial sob NF ${nfRef}${transito}`;
+      generatedObs = `${todayShort}: ${head}. ${saldoParcialText(situacaoNorm, totvsRow.rupturaRaw, today)}`;
+    } else if (delivered) {
+      slug = 'desc_entregue';
+      generatedObs = carrierCat === 'ressalva'
+        ? `${todayShort}: Entregue com ressalva${em(deliveredAt)}, sob NF ${nfRef}`
+        : `${todayShort}: Entregue${em(deliveredAt)}, sob NF ${nfRef}`;
     } else if (faltaIndustria) {
       slug = 'desc_falta';
       generatedObs = obsNorm.includes('falta')
@@ -839,7 +1076,11 @@ export function processFollowUpBatch(csvRows, context) {
       generatedObs = obsNorm.includes('falta')
         ? obsAntiga
         : formatRupturaObs(totvsRow?.rupturaRaw, today);
-    } else if (numNfNum > 0 && foiEntregue) {
+    } else if (carrierLate) {
+      slug = 'desc_transportadora';
+      generatedObs = `${todayShort}: Em transito com atraso na transportadora, entrega prevista para ${novaPrevShort}`;
+    } else if (numNfNum > 0 && foiEntregue && carrierCat === 'sem_info') {
+      // Sem rastreio confiável: entrega presumida pelo prazo (SLA + 3 dias)
       slug = 'desc_entregue';
       generatedObs = `${todayShort}: Entregue, sob NF ${numNfOut}`;
     } else if (numNfNum > 0 && !noPrazo) {
@@ -898,6 +1139,19 @@ export function processFollowUpBatch(csvRows, context) {
 
     const needsMotivo = !finalMotivo;
 
+    // Alertas de logística (aparecem como chips e no cartão "Ocorrências")
+    const alertas = [];
+    const addAlerta = (tipo, detalhe) => alertas.push({ tipo, ...ALERTAS[tipo], title: detalhe ? `${ALERTAS[tipo].help} ${detalhe}` : ALERTAS[tipo].help });
+    const statusTxt = rastreio?.status ? `Transportadora: "${rastreio.status}".` : '';
+    if (carrierCat === 'recusa') addAlerta('recusa', statusTxt);
+    if (carrierCat === 'devolucao') addAlerta('devolucao', statusTxt);
+    if (isResiduo) addAlerta('residuo', `Situação no TOTVS: ${log.situacao}.`);
+    if (isParcial) addAlerta('parcial', `Situação no TOTVS: ${log.situacao}.`);
+    if (carrierCat === 'ressalva') addAlerta('ressalva', statusTxt);
+    if (carrierLate) addAlerta('atraso', `Previsão era ${formatShortBRDate(rastreio.previsao)}. ${statusTxt}`);
+    if (carrierCat === 'ocorrencia') addAlerta('ocorrencia', statusTxt);
+    if (carrierStaleDays) addAlerta('conferir', `Previsão ${formatShortBRDate(rastreio.previsao)} (há ${carrierStaleDays} dias). ${statusTxt}`);
+
     // Monta linha de saída com exatamente as 24 colunas
     const output = {};
     for (const col of GTPLAN_COLUMNS) {
@@ -933,6 +1187,22 @@ export function processFollowUpBatch(csvRows, context) {
         hasCaixaria: Boolean(obsCaixaria),
         hasValor: Boolean(obsValor && !isSpot),
         hasSpot: isSpot,
+        logistica: log
+          ? {
+              situacao: log.situacao,
+              // Categoria efetiva (status parado vira 'sem_info'); a original fica em categoriaOriginal
+              categoria: rastreio ? carrierCat : 'sem_info',
+              categoriaOriginal: log.categoria,
+              status: log.status,
+              transportadora: log.transportadora,
+              previsao: log.previsao ? formatShortBRDate(log.previsao) : '',
+              entregueEm: deliveredAt ? formatShortBRDate(deliveredAt) : '',
+              rastreioUrl: log.rastreioUrl,
+              comprovanteUrl: log.comprovanteUrl
+            }
+          : null,
+        alertas,
+        hasOcorrencia: alertas.length > 0,
         unchanged,
         editedByUser: false
       }

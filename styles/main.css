@@ -1857,6 +1857,28 @@ table.sheet .cell-sub {
   margin-top: 1px;
 }
 
+/* Situação do pedido / rastreio da transportadora (aba Bimestre), dentro da célula da OC */
+table.sheet .log-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-core);
+  white-space: nowrap;
+}
+table.sheet .log-line .icon {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+table.sheet .log-line a {
+  flex: none;
+  color: var(--cbs-azul-700);
+  text-decoration: underline;
+}
+table.sheet .log-line.log-ok { color: var(--cbs-sucesso); }
+table.sheet .log-line.log-warn { color: var(--cbs-amarelo-700); }
+table.sheet .log-line.log-bad { color: var(--cbs-erro); }
+
 table.sheet .chip-stack {
   display: flex;
   flex-wrap: wrap;

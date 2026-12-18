@@ -2,13 +2,15 @@ import { SEED_DATA } from './data/seedData.js';
 import { IndexedDbRepository, newId, normalizeFrases } from './storage/repository.js';
 import { HAS_DEFAULT_CLOUD, HybridRepository, SupabaseClient, loadCloudConfig, saveCloudConfig } from './storage/cloudRepository.js';
 import { buildGtplanCsvBatches, parseGtplanCsv } from './core/csv.js';
-import { readWorkbookSheets, rowsToObjects } from './core/xlsxReader.js';
+import { readWorkbookSheets } from './core/xlsxReader.js';
 import { MotiveResolver } from './core/motiveResolver.js';
 import {
+  TOTVS_SHEET_NAMES,
   buildDeParaIndex,
   buildHospitalIndex,
   indexTotvsWorkbook,
-  processFollowUpBatch
+  processFollowUpBatch,
+  totvsSheetsToObjects
 } from './core/ruleEngine.js';
 import { TriageTableController } from './ui/triageTable.js';
 import { AdminModalController } from './ui/adminModal.js';
@@ -232,9 +234,11 @@ function getKpiCounts(rows) {
   let reviewMotive = 0;
   let unchanged = 0;
   let pending = 0;
+  let ocorrencias = 0;
 
   for (const r of rows) {
     const m = r.meta;
+    if (m.hasOcorrencia) ocorrencias++;
     if (m.needsMotivo) missingMotive++;
     if (!m.hasDePara) missingDePara++;
     if (m.needsMotivo || !m.hasDePara) pending++;
@@ -252,6 +256,7 @@ function getKpiCounts(rows) {
     missing_depara: missingDePara,
     divergences,
     review_motive: reviewMotive,
+    ocorrencias,
     unchanged
   };
 }
@@ -279,6 +284,7 @@ function getFilteredRows() {
     )
       return false;
     if (state.activeStatusFilter === 'unchanged' && !m.unchanged) return false;
+    if (state.activeStatusFilter === 'ocorrencias' && !m.hasOcorrencia) return false;
 
     if (state.clientFilter && m.codCliente !== state.clientFilter) return false;
     if (state.estabFilter && m.estab !== state.estabFilter) return false;
@@ -296,7 +302,11 @@ function getFilteredRows() {
         out['Observação'],
         out['Motivo'],
         m.cliente,
-        m.estab
+        m.estab,
+        m.logistica?.status,
+        m.logistica?.situacao,
+        m.logistica?.transportadora,
+        ...(m.alertas || []).map((a) => a.label)
       ]
         .join(' ')
         .toLowerCase();
@@ -462,7 +472,8 @@ const KPI_GROUPS = [
       { key: 'missing_depara', label: 'Sem De-Para', cls: 'danger', help: 'Item do GTplan sem código CBS correspondente. Use "Vincular CBS" na linha.' },
       { key: 'missing_motive', label: 'Sem Motivo', cls: 'warn', help: 'O motor não conseguiu decidir um motivo. Escolha um na coluna Motivo.' },
       { key: 'review_motive', label: 'Motivo p/ revisar', cls: 'info', help: 'Motivo sugerido automaticamente ou ambíguo para o cliente. Confira antes de exportar.' },
-      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima de 3% ou item Spot (fora de contrato).' }
+      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima de 3% ou item Spot (fora de contrato).' },
+      { key: 'ocorrencias', label: 'Ocorrências', cls: 'warn', help: 'Recusa, devolução, entrega com ressalva, faturamento parcial, saldo eliminado no TOTVS, atraso na transportadora ou rastreio parado. Vem da aba Bimestre.' }
     ]
   }
 ];
@@ -606,26 +617,14 @@ async function handleTotvsFile(file) {
     dzTotvs.classList.add('is-loading');
     const t0 = performance.now();
     const buf = new Uint8Array(await file.arrayBuffer());
-    const sheetsRaw = await readWorkbookSheets(buf, [
-      'Dados Simplificados',
-      'AjusteRemessa',
-      'SemContrato',
-      'LojasNoGtplan',
-      'leadtime'
-    ]);
+    // "Bimestre" traz a situação do pedido e o rastreio da transportadora (29 colunas, até AC)
+    const sheetsRaw = await readWorkbookSheets(buf, TOTVS_SHEET_NAMES, { maxCols: 40 });
 
-    const sheets = {
-      'Dados Simplificados': rowsToObjects(sheetsRaw['Dados Simplificados'] || [], 1),
-      AjusteRemessa: rowsToObjects(sheetsRaw['AjusteRemessa'] || [], 1),
-      SemContrato: rowsToObjects(sheetsRaw['SemContrato'] || [], 1),
-      LojasNoGtplan: rowsToObjects(sheetsRaw['LojasNoGtplan'] || [], 1),
-      leadtime: rowsToObjects(sheetsRaw['leadtime'] || [], 1)
-    };
-
-    state.totvsIdx = indexTotvsWorkbook(sheets);
+    state.totvsIdx = indexTotvsWorkbook(totvsSheetsToObjects(sheetsRaw));
     if (state.config) rebuildIndexes(); // múltiplos "(N)" das descrições do TOTVS
     const ms = Math.round(performance.now() - t0);
-    state.totvsMeta = `${file.name} · ${fmt(state.totvsIdx.byProdOc.size)} itens/OC indexados (${ms} ms)`;
+    const rastreio = state.totvsIdx.hasLogistica ? ' · com rastreio' : ' · sem aba Bimestre (sem rastreio)';
+    state.totvsMeta = `${file.name} · ${fmt(state.totvsIdx.byProdOc.size)} itens/OC indexados${rastreio} (${ms} ms)`;
     metaTotvsEl.textContent = state.totvsMeta;
     metaTotvsEl.title = file.name;
     dzTotvs.classList.add('loaded');
