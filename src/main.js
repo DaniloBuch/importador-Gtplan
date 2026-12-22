@@ -12,6 +12,7 @@ import {
   processFollowUpBatch,
   totvsSheetsToObjects
 } from './core/ruleEngine.js';
+import { DEFAULT_PRAZOS_UF } from './core/prazosUf.js';
 import { TriageTableController } from './ui/triageTable.js';
 import { AdminModalController } from './ui/adminModal.js';
 import { icon } from './ui/icons.js';
@@ -175,7 +176,8 @@ function reprocessRows({ preserveEdited = true, silent = false, keepPage = false
     hospitalIdx: state.hospitalIdx,
     motiveResolver: state.motiveResolver,
     holidays: new Set(state.config.holidays || []),
-    clientRules: state.config.clientRules || {}
+    clientRules: state.config.clientRules || {},
+    prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF } // backup antigo pode não ter a tabela ou algum campo
   });
 
   state.processedRows = fresh.map((row) => previousEdited.get(row.rowIndex) || row);
@@ -380,7 +382,6 @@ const tableCtrl = new TriageTableController({
   },
   onOpenDeParaModal: (row) => {
     adminModal.open('depara', {
-      codCliente: row.meta.codCliente,
       codItem: row.raw['Cód. Item'],
       descItem: row.raw['Desc. Item']
     });

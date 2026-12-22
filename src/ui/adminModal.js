@@ -3,6 +3,9 @@ import { formatShortBRDate, todayUtc } from '../core/dates.js';
 import { parseCsvLine } from '../core/csv.js';
 import { readWorkbookSheets, rowsToObjects } from '../core/xlsxReader.js';
 import { baseDeParaKey, resolveCbsMultipliers } from '../core/ruleEngine.js';
+import { buildDeParaExport } from '../core/deparaExport.js';
+import { buildXlsx } from '../core/xlsxWriter.js';
+import { DEFAULT_PRAZOS_UF, UFS, parseDias, parseDiasFaturar, parsePrazosSheets } from '../core/prazosUf.js';
 import { newId } from '../storage/repository.js';
 
 function esc(val) {
@@ -285,9 +288,11 @@ export class AdminModalController {
         </label>
       </div>
 
+      ${this._prazosUfHtml(config)}
+
       <div>
         <strong>Prazo de entrega diferente para um cliente ou estabelecimento</strong>
-        <div class="sub-line">O prazo normal vem da aba Hospitais (ou do estado: SP 1 dia útil, RJ 2…). Só cadastre aqui as exceções.</div>
+        <div class="sub-line">O prazo normal vem da aba Hospitais ou, para os demais, da tabela por estado acima. Só cadastre aqui as exceções.</div>
         <form id="form-add-rule" class="form-grid" style="margin-top:8px;">
           <div class="form-field">
             <label>Escopo</label>
@@ -350,6 +355,8 @@ export class AdminModalController {
       </div>
     `;
 
+    this._bindPrazosUf(config);
+
     this.bodyEl.querySelector('#chk-legacy-exc').addEventListener('change', async (e) => {
       config.clientRules = config.clientRules || { enableLegacyExceptions: true, byClient: {}, byEstab: {} };
       config.clientRules.enableLegacyExceptions = e.target.checked;
@@ -411,6 +418,115 @@ export class AdminModalController {
     });
   }
 
+  _prazosUfHtml(config) {
+    const prazos = { ...DEFAULT_PRAZOS_UF, ...config.prazosUF };
+    const dias = (sigla, campo, nome) => `<input class="cell-input mono" type="number" min="1" max="90" step="1" data-uf="${sigla}" data-campo="${campo}" value="${esc(prazos.ufs[sigla]?.[campo] ?? '')}" aria-label="${nome}, ${sigla}" style="width:76px;" />`;
+    return `
+      <div>
+        <strong>Prazo por estado (dias úteis)</strong>
+        <div class="sub-line">Vale para quem não está na aba Hospitais. É <strong>capital</strong> quando a cidade do pedido (aba Bimestre) é a capital da linha ou a transportadora está na lista abaixo; o resto é interior, inclusive quando a cidade não vem informada.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px;">
+          <label class="btn" style="cursor:pointer;">
+            Importar planilha de prazos
+            <input type="file" id="inp-prazos-uf" accept=".xlsx,.xlsm" style="display:none;" />
+          </label>
+          <span class="sub-line">Colunas UF, Capital, Dias úteis capital e Dias úteis interior. Os feriados da planilha são somados aos daqui.</span>
+        </div>
+        <form id="form-prazos-uf" novalidate style="margin-top:8px;">
+          <div style="max-height:260px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
+            <table class="triage-table">
+              <thead><tr><th>UF</th><th>Capital</th><th>Dias capital</th><th>Dias interior</th></tr></thead>
+              <tbody>
+                ${UFS.map((s) => `<tr><td class="mono"><strong>${s}</strong></td><td><input class="cell-input" data-uf="${s}" data-campo="capital" value="${esc(prazos.ufs[s]?.capital || '')}" aria-label="Capital, ${s}" /></td><td>${dias(s, 'diasCapital', 'Dias capital')}</td><td>${dias(s, 'diasInterior', 'Dias interior')}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:8px;">
+            <div class="form-field" style="flex:1;min-width:240px;">
+              <label for="inp-transp-capital">Transportadoras que contam como capital (separe por vírgula)</label>
+              <input id="inp-transp-capital" value="${esc((prazos.transportadorasCapital || []).join(', '))}" placeholder="Ex: MEDICALOG" />
+            </div>
+            <div class="form-field">
+              <label for="inp-dias-faturar">Dias úteis para faturar (pedido sem NF, todos os clientes)</label>
+              <input id="inp-dias-faturar" type="number" min="0" max="30" step="1" value="${esc(prazos.diasFaturar)}" />
+            </div>
+            <button type="submit" class="btn btn-primary">Salvar prazos</button>
+          </div>
+        </form>
+      </div>`;
+  }
+
+  _bindPrazosUf(config) {
+    this.bodyEl.querySelector('#form-prazos-uf').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const atual = { ...DEFAULT_PRAZOS_UF, ...config.prazosUF };
+      const ufs = {};
+      let primeiroErro = null;
+      for (const s of UFS) {
+        const campo = (nome) => e.target.querySelector(`[data-uf="${s}"][data-campo="${nome}"]`);
+        const inputs = ['capital', 'diasCapital', 'diasInterior'].map(campo);
+        const [capital, diasCapital, diasInterior] = [inputs[0].value.trim().toUpperCase(), parseDias(inputs[1].value), parseDias(inputs[2].value)];
+        [capital, diasCapital, diasInterior].forEach((v, i) => {
+          inputs[i].classList.toggle('is-invalid', !v);
+          if (!v) primeiroErro = primeiroErro || inputs[i];
+        });
+        ufs[s] = { ...atual.ufs[s], capital, diasCapital, diasInterior };
+      }
+      if (primeiroErro) {
+        primeiroErro.focus();
+        this.showToast('Preencha a capital e os dias (1 a 90) nos campos marcados.', 'error');
+        return;
+      }
+      const transportadorasCapital = this.bodyEl.querySelector('#inp-transp-capital').value.split(',').map((t) => t.trim()).filter(Boolean);
+      const inpFaturar = this.bodyEl.querySelector('#inp-dias-faturar');
+      const diasFaturar = parseDiasFaturar(inpFaturar.value);
+      if (diasFaturar === null) {
+        inpFaturar.focus();
+        this.showToast('Dias para faturar: use um número de 0 a 30.', 'error');
+        return;
+      }
+      config.prazosUF = { ...atual, ufs, transportadorasCapital, diasFaturar };
+      await this.onConfigChanged(config, true);
+      this.showToast('Prazos por estado salvos.', 'success');
+      this.render();
+    });
+
+    this.bodyEl.querySelector('#inp-prazos-uf').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      let lido;
+      try {
+        lido = parsePrazosSheets(await readWorkbookSheets(new Uint8Array(await file.arrayBuffer())));
+      } catch (err) {
+        this.showToast(`Erro ao ler ${file.name}: ${err.message}`, 'error');
+        return;
+      }
+      // Com erro não importa nada: um prazo pela metade passaria despercebido
+      if (lido.erros.length) {
+        this.showToast(`Nada foi importado. Corrija na planilha: ${lido.erros.slice(0, 3).join('; ')}${lido.erros.length > 3 ? ` e mais ${lido.erros.length - 3}` : ''}.`, 'error');
+        return;
+      }
+      const n = Object.keys(lido.ufs).length;
+      if (!n) {
+        this.showToast(`Não achei a tabela UF / Dias úteis capital / Dias úteis interior em ${file.name}.`, 'error');
+        return;
+      }
+      const atual = { ...DEFAULT_PRAZOS_UF, ...config.prazosUF };
+      config.prazosUF = {
+        ufs: { ...atual.ufs, ...lido.ufs },
+        transportadorasCapital: lido.transportadorasCapital ?? atual.transportadorasCapital,
+        diasFaturar: lido.diasFaturar ?? atual.diasFaturar
+      };
+      const antes = new Set(config.holidays || []);
+      const novos = lido.feriados.filter((f) => !antes.has(f));
+      config.holidays = [...antes, ...novos].sort();
+      await this.onConfigChanged(config, true);
+      this.showToast(`Prazos de ${n} estados importados e ${novos.length} feriados novos.`, 'success');
+      this.render();
+    });
+  }
+
   _renderDeParaFrasesTab() {
     const config = this.getConfig();
     const customDePara = config.customDePara || [];
@@ -429,8 +545,8 @@ export class AdminModalController {
         <strong>Vincular item do GTplan a um código CBS</strong>
         <form id="form-add-depara" class="form-grid" style="margin-top:8px;">
           <div class="form-field">
-            <label>Cód. Cliente (deixe vazio = vale para todos)</label>
-            <input name="codCliente" value="${esc(pre.codCliente || '')}" placeholder="Ex: 113" />
+            <label>Só para o Cód. Cliente (opcional)</label>
+            <input name="codCliente" value="${esc(pre.codCliente || '')}" placeholder="Vazio = todos os clientes" />
           </div>
           <div class="form-field">
             <label>Cód. Item GTplan *</label>
@@ -452,6 +568,7 @@ export class AdminModalController {
           <button type="submit" class="btn btn-primary">+ Salvar vínculo</button>
         </form>
 
+        <div style="margin-top:10px;">${this._exportDeParaHtml(config)}</div>
         <div style="margin-top:8px;max-height:180px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
           <table class="triage-table">
             <thead><tr><th>Cliente</th><th>Cód. Item</th><th>Desc. Item</th><th>CBS</th><th title="Unidades por caixa. Vale para o código CBS inteiro">Mult. do CBS</th><th></th></tr></thead>
@@ -472,7 +589,7 @@ export class AdminModalController {
 
       <div>
         <strong>Frases prontas para a Observação</strong>
-        <div class="sub-line">Aparecem no botão <em>Frases padrão</em> de cada linha da tabela. A data de hoje é colocada na frente automaticamente.</div>
+        <div class="sub-line">Aparecem como sugestão na Observação das linhas sem motivo (escolher já define o motivo) e no botão <em>Inserir frase padrão</em> das demais. A data de hoje é colocada na frente automaticamente.</div>
         <form id="form-add-frase" class="form-grid" style="margin-top:8px;">
           <div class="form-field" style="grid-column:span 2;">
             <label>Texto da frase *</label>
@@ -533,6 +650,7 @@ export class AdminModalController {
       this.render();
     });
 
+    this._bindExportDePara(config);
     this._bindMultEditing(config, async (msg) => {
       await this.onConfigChanged(config, true);
       if (msg) this.showToast(msg, 'success');
@@ -564,6 +682,39 @@ export class AdminModalController {
         config.frases.splice(Number(btn.dataset.delFrase), 1);
         await this.onConfigChanged(config, false);
         this.render();
+      });
+    });
+  }
+
+  // ---------- Exportar somente os vínculos (Excel) ----------
+
+  _exportDeParaHtml(config) {
+    const manual = (config.customDePara || []).length;
+    return `
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <strong>Exportar somente os vínculos (Excel):</strong>
+        <button type="button" class="btn btn-sm" data-export-depara="manual" ${manual ? '' : 'disabled'} title="Só os vínculos cadastrados pela equipe no app">Vínculos manuais (${manual.toLocaleString('pt-BR')})</button>
+        <button type="button" class="btn btn-sm" data-export-depara="all" title="Vínculos manuais + base original, sem os itens excluídos">Lista completa</button>
+      </div>`;
+  }
+
+  _bindExportDePara(config) {
+    this.bodyEl.querySelectorAll('[data-export-depara]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.exportDepara;
+        const { columns, rows } = buildDeParaExport(config, { scope, totvsDescByCbs: this.getTotvsDescByCbs?.() || null });
+        const blob = new Blob([buildXlsx({ sheetName: 'Vínculos', columns, rows })], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vinculos_${scope === 'manual' ? 'manuais' : 'completo'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.showToast(`${rows.length.toLocaleString('pt-BR')} vínculo(s) exportado(s).`, 'success');
       });
     });
   }
@@ -830,6 +981,8 @@ export class AdminModalController {
         </div>
       </div>
 
+      <div style="padding-top:8px;border-top:1px solid var(--border-soft);">${this._exportDeParaHtml(config)}</div>
+
       <div style="display:flex;flex-wrap:wrap;gap:10px;padding-top:8px;border-top:1px solid var(--border-soft);">
         <button type="button" class="btn btn-primary" id="btn-export-backup" title="Salva vínculos, frases, motivos revisados e prazos num arquivo para levar a outro computador">Baixar backup</button>
         <label class="btn" style="cursor:pointer;">
@@ -840,6 +993,7 @@ export class AdminModalController {
       </div>
     `;
 
+    this._bindExportDePara(config);
     this.bodyEl.querySelector('#inp-import-motivos').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -988,7 +1142,6 @@ export class AdminModalController {
     const motivos = config.motivos || [];
     const hospitais = config.hospitais || [];
     const frases = config.frases || [];
-    const leadtimeEntries = Object.entries(config.leadtimeUF || {});
 
     const clientMap = new Map();
     for (const m of motivos) {
@@ -1137,7 +1290,7 @@ export class AdminModalController {
         : '';
 
     const ufSummary = this.explorerSubTab === 'hospitais'
-      ? `<div class="chip-stack"><strong>Leadtime padrão por UF:</strong> ${leadtimeEntries.map(([uf, s]) => `<span class="chip chip-neutral mono">${esc(uf)}: ${s}d</span>`).join('')}</div>`
+      ? '<div class="sub-line">Quem não está nesta lista usa o prazo do estado, em <strong>Prazos e feriados</strong>.</div>'
       : '';
 
     this.bodyEl.innerHTML = `

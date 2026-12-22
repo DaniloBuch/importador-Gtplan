@@ -1,5 +1,5 @@
 import { formatShortBRDate, todayUtc } from '../core/dates.js';
-import { INTENT_SLUGS, inferSlugFromObservationText } from '../core/motiveResolver.js';
+import { INTENT_SLUGS, inferSlugFromObservationText, normalizeText } from '../core/motiveResolver.js';
 import { stripDatePrefix } from '../core/ruleEngine.js';
 import { icon } from './icons.js';
 
@@ -89,12 +89,26 @@ export class TriageTableController {
     if (this.scrollEl) this.scrollEl.addEventListener('scroll', follow, { passive: true });
     window.addEventListener('resize', follow, { passive: true });
 
+    // Linha sem motivo: a Observação sugere as frases prontas e, ao escolher, já define o motivo
+    this.tbodyEl.addEventListener('focusin', (e) => {
+      if (e.target.matches?.('[data-obs-autocomplete]')) this._openObsAutocomplete(e.target);
+    });
+    this.tbodyEl.addEventListener('click', (e) => {
+      // Clicar de novo no campo já focado reabre a lista fechada com Esc
+      if (e.target.matches?.('[data-obs-autocomplete]') && !this._obsAcFor(e.target)) this._openObsAutocomplete(e.target);
+    });
+    this.tbodyEl.addEventListener('focusout', (e) => {
+      if (this._obsAcFor(e.target)) this.closePopover();
+    });
+
     // Navegação de planilha: Enter/↓ desce na mesma coluna, Shift+Enter/↑ sobe.
     // Na Observação, Enter também desce (o CSV não aceita quebra de linha).
     this.tbodyEl.addEventListener('keydown', (e) => {
       const target = e.target;
       const field = target.dataset?.field;
       if (!field) return;
+      const ac = this._obsAcFor(target);
+      if (ac && this._obsAcKeydown(ac, e)) return;
       const isArea = target.tagName === 'TEXTAREA';
       let dir = 0;
       if (e.key === 'Enter') dir = e.shiftKey ? -1 : 1;
@@ -133,6 +147,7 @@ export class TriageTableController {
       if (field === 'Observação') {
         this._autoGrow(target);
         this._refreshObsSuggestion(tr, row);
+        if (target.matches('[data-obs-autocomplete]')) this._openObsAutocomplete(target, stripDatePrefix(target.value));
       }
       if (DATE_FIELDS.has(field) && target.classList.contains('is-invalid')) {
         target.classList.toggle('is-invalid', isInvalidDate(field, target.value));
@@ -260,7 +275,7 @@ export class TriageTableController {
         <input type="number" class="cell-input mono" name="mult" min="1" placeholder="auto" title="Unidades por caixa. Deixe vazio para usar o valor da base / TOTVS" style="width:70px;" />
         <button type="submit" class="btn btn-xs btn-primary">Salvar</button>
         <label class="link-scope" style="grid-column:1/-1;">
-          <input type="checkbox" name="onlyClient" checked /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)})
+          <input type="checkbox" name="onlyClient" /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)}). Desmarcado: vale para todos
         </label>
       </form>
     `;
@@ -499,6 +514,135 @@ export class TriageTableController {
     searchInput.focus();
   }
 
+  /** Popover de autocomplete aberto para este campo, se houver. */
+  _obsAcFor(el) {
+    const pop = this.activePopover;
+    return pop?.dataset.kind === 'obs-ac' && pop.dataset.anchorId === el.dataset?.anchorId ? pop : null;
+  }
+
+  /** Setas escolhem, Enter aplica o item destacado. Sem destaque, Enter segue descendo de linha. */
+  _obsAcKeydown(pop, e) {
+    const items = Array.from(pop.querySelectorAll('.popover-item'));
+    const current = items.findIndex((el) => el.classList.contains('is-active'));
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length) {
+      e.preventDefault();
+      const next =
+        e.key === 'ArrowDown' ? (current + 1) % items.length : (current <= 0 ? items.length : current) - 1;
+      items.forEach((el, i) => {
+        el.classList.toggle('is-active', i === next);
+        el.setAttribute('aria-selected', String(i === next));
+      });
+      items[next].scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && current >= 0) {
+      e.preventDefault();
+      items[current].click();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Autocomplete da Observação (só em linhas sem motivo). Cada opção mostra o motivo que será aplicado.
+   * @param {string} [query] texto digitado; vazio (ao focar) lista todas as frases
+   */
+  _openObsAutocomplete(textarea, query = '') {
+    const tr = textarea.closest('tr[data-row-index]');
+    const row = tr && this._findRow(Number(tr.dataset.rowIndex));
+    if (!row) return;
+    this.closePopover();
+
+    const resolver = this.getMotiveResolver();
+    const motiveFor = (slug) => (slug ? resolver.resolve(row.meta.codCliente, slug) : null);
+    const terms = normalizeText(query).split(' ').filter(Boolean);
+    const options = this.getFrases()
+      .filter((f) => {
+        const hay = normalizeText(f.frase);
+        return terms.every((t) => hay.includes(t));
+      })
+      .map((f) => {
+        const body = stripDatePrefix(f.frase);
+        const slug = f.slug || inferSlugFromObservationText(body) || '';
+        return { body, slug, motive: motiveFor(slug), own: false };
+      });
+
+    // Texto livre que já indica um motivo: dá para manter o que foi digitado
+    const typed = query.trim();
+    if (typed && !options.some((o) => normalizeText(o.body) === normalizeText(typed))) {
+      const slug = inferSlugFromObservationText(typed) || '';
+      const motive = motiveFor(slug);
+      if (motive?.codigo) options.push({ body: typed, slug, motive, own: true });
+    }
+    if (!options.length) return;
+
+    const pop = document.createElement('div');
+    pop.className = 'floating-popover obs-ac';
+    pop.dataset.kind = 'obs-ac';
+    pop.dataset.anchorId = textarea.dataset.anchorId;
+    pop.innerHTML = `
+      <div class="floating-popover-list" role="listbox" aria-label="Sugestões de observação">
+        ${options
+          .map(
+            (o, i) => `
+          <button type="button" tabindex="-1" class="popover-item" role="option" aria-selected="false" data-ac-idx="${i}">
+            <span>${o.own ? 'Manter meu texto: ' : ''}${esc(o.body)}</span>
+            <span class="popover-item-sub">${
+              o.motive?.codigo
+                ? `Motivo: <span class="mono">${esc(o.motive.codigo)}</span> — ${esc(o.motive.desc)}`
+                : 'Sem motivo correspondente neste cliente: escolha em seguida'
+            }</span>
+          </button>`
+          )
+          .join('')}
+      </div>
+      <div class="floating-popover-foot">↑ ↓ e Enter para escolher · Esc para fechar</div>`;
+    // Não tira o foco do campo ao clicar ou rolar a lista
+    pop.addEventListener('mousedown', (e) => e.preventDefault());
+    pop.addEventListener('click', (e) => {
+      // Sem isso, o clique "fora" fecharia o seletor de motivo que pode abrir em seguida
+      e.stopPropagation();
+      const btn = e.target.closest('[data-ac-idx]');
+      if (btn) this._applyObsOption(tr, row, textarea, options[Number(btn.dataset.acIdx)]);
+    });
+
+    document.body.appendChild(pop);
+    this.activePopover = pop;
+    this._positionPopover(pop, textarea);
+  }
+
+  _applyObsOption(tr, row, textarea, option) {
+    const nextObs = `${formatShortBRDate(todayUtc())}: ${option.body}`;
+    row.output['Observação'] = nextObs;
+    row.meta.editedByUser = true;
+    row.meta.unchanged = false;
+    if (option.slug) row.meta.slug = option.slug;
+    textarea.value = nextObs;
+    this._autoGrow(textarea);
+    this.closePopover();
+
+    if (!option.motive?.codigo) {
+      this._refreshObsSuggestion(tr, row);
+      this._refreshRowState(tr, row);
+      this.onRowUpdated(row, { skipFullRender: true });
+      const motiveBtn = tr.querySelector('[data-action="open-motives"]');
+      if (motiveBtn) this._openMotivePopover(motiveBtn, tr, row);
+      return;
+    }
+
+    row.output['Motivo'] = option.motive.codigo;
+    row.meta.resolvedMotiveDesc = option.motive.desc;
+    row.meta.motiveConfidence = option.motive.confidence;
+    row.meta.needsMotivo = false;
+
+    // A linha sai do filtro "Sem Motivo": o foco vai para a que ocupou o lugar dela
+    const position = Array.from(this.tbodyEl.children).indexOf(tr);
+    this.onRowUpdated(row, { skipFullRender: false });
+    const sameRow = this.tbodyEl.querySelector(`tr[data-row-index="${row.rowIndex}"]`);
+    const target = sameRow || this.tbodyEl.children[Math.min(position, this.tbodyEl.children.length - 1)];
+    target?.querySelector('[data-field="Observação"]')?.focus();
+  }
+
   _openMotivePopover(anchorBtn, tr, row) {
     this.closePopover();
     const resolver = this.getMotiveResolver();
@@ -603,7 +747,7 @@ export class TriageTableController {
       top = rect.top - h - 4;
     }
     top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8));
+    const left = Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - w - 8));
     pop.style.top = `${top}px`;
     pop.style.left = `${left}px`;
   }
@@ -771,7 +915,7 @@ export class TriageTableController {
             <td class="cbs-cell">${cbsCell}</td>
             <td class="num mono">${esc(raw['Qtd. Pendente'])}</td>
             <td class="num mono">${esc(raw['Val. Unit.'])}</td>
-            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
+            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" ${meta.prazo ? `title="${esc(`Prazo: ${meta.prazo.dias} dia(s) útil(eis) — ${meta.prazo.origem}${meta.prazo.faturar ? `, + ${meta.prazo.faturar} para faturar (sem NF)` : ''}`)}"` : ''} aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono" data-field="Núm. NF" value="${esc(output['Núm. NF'])}" placeholder="NF / pedido" aria-label="Núm. NF, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono ${invDtNf ? 'is-invalid' : ''}" data-field="Dt. NF" value="${esc(output['Dt. NF'])}" placeholder="DD/MM/AAAA" inputmode="numeric" aria-label="Dt. NF, linha ${row.rowIndex}" /></td>
             <td class="edit">
@@ -782,9 +926,17 @@ export class TriageTableController {
             </td>
             <td class="edit obs-cell">
               <div class="obs-wrap">
-                <textarea class="cell-input" rows="1" data-field="Observação" placeholder="dd/mm: texto…" aria-label="Observação, linha ${row.rowIndex}">${esc(output['Observação'])}</textarea>
+                <textarea class="cell-input" rows="1" data-field="Observação" ${
+                  meta.needsMotivo
+                    ? `data-obs-autocomplete data-popover-trigger data-anchor-id="o-${anchor}" autocomplete="off" aria-autocomplete="list" placeholder="Digite para buscar uma frase…"`
+                    : 'placeholder="dd/mm: texto…"'
+                } aria-label="Observação, linha ${row.rowIndex}">${esc(output['Observação'])}</textarea>
                 <div class="obs-side">
-                  <button type="button" class="obs-side-btn" data-action="open-frases" data-popover-trigger data-anchor-id="f-${anchor}" title="Inserir frase padrão" aria-label="Inserir frase padrão">${icon('list-plus')}</button>
+                  ${
+                    meta.needsMotivo
+                      ? ''
+                      : `<button type="button" class="obs-side-btn" data-action="open-frases" data-popover-trigger data-anchor-id="f-${anchor}" title="Inserir frase padrão" aria-label="Inserir frase padrão">${icon('list-plus')}</button>`
+                  }
                   <button type="button" class="obs-side-btn" data-action="prefix-today" title="Colocar o prefixo de hoje (${todayShort}:) no início" aria-label="Prefixo de hoje">${icon('calendar')}</button>
                   <span data-obs-suggestion></span>
                 </div>
