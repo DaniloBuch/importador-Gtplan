@@ -13,6 +13,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
   - Cards de filtro (`Total`, `Prontas / Alteradas`, `Sem Motivo`, `Sem De-Para`, `Divergências`, `Motivos p/ Revisar`, `Sem Alteração`).
   - Campo **Observação** totalmente editável (texto livre + inserção rápida de `dd/mm:` + popover de Frases Padrão). Em linhas **sem motivo**, o campo sugere as frases enquanto se digita e a escolha já define o motivo.
   - Seletor pesquisável de **Motivo** filtrado dinamicamente pelo `Cód. Cliente` da linha, com sugestão semântica e matriz de revisão.
+- **Tema claro ou escuro:** botão no cabeçalho; a escolha fica salva em cada navegador (cores em `styles/theme-dark.css`).
 - **Exportação segura em lotes:** gera CSVs no layout exato de 24 colunas (`UTF-8 BOM`, `;`, `ID Ordem` com `'`, nome sem acentos/`ç`) fatiando automaticamente em arquivos de até **1.000 linhas**.
 
 ## Como executar

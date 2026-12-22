@@ -1,0 +1,157 @@
+/*
+ * Tema escuro: só vale com <html data-theme="dark"> (botão no cabeçalho, escolha salva no navegador).
+ * Carregado depois de main.css. Primeiro redefine os tokens; no fim, corrige os pontos em que o
+ * main.css usa cor fixa ou usa o mesmo token como fundo e como texto.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --cbs-neutro-000: #1b2027;
+  --cbs-neutro-025: #20262e;
+  --cbs-neutro-050: #272e37;
+  --cbs-neutro-100: #303944;
+  --cbs-neutro-200: #43505d;
+  --cbs-neutro-300: #5d6d7a;
+  --cbs-neutro-400: #7c909d;
+  --cbs-neutro-500: #9aabb6;
+  --cbs-neutro-600: #adbbc5;
+  --cbs-neutro-700: #c5d0d7;
+  --cbs-neutro-800: #dfe6ea;
+  --cbs-neutro-900: #f4f7f8;
+
+  --cbs-roxo: #bdb7f2;
+  --cbs-roxo-700: #cbc6f6;
+  --cbs-roxo-600: #bdb7f2;
+  --cbs-roxo-500: #9d95e3;
+  --cbs-roxo-400: #7f76d0;
+  --cbs-roxo-100: #3b3669;
+  --cbs-roxo-050: #2b294a;
+
+  --cbs-azul: #35b8ce;
+  --cbs-azul-700: #74d3e1;
+  --cbs-azul-100: #1f4b56;
+  --cbs-azul-050: #15323b;
+
+  --cbs-amarelo-700: #f0c25a;
+  --cbs-amarelo-200: #6b5216;
+  --cbs-amarelo-050: #352b12;
+
+  --cbs-sucesso: #56c993;
+  --cbs-sucesso-bg: #16352b;
+  --cbs-erro: #f4968b;
+  --cbs-erro-bg: #42211f;
+
+  --surface-page: #12161b;
+  --surface-inverse: #251d63;
+  --surface-inverse-deep: #30277c;
+  --text-on-brand: #ffffff;
+  --text-on-accent: #141b1f;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="dark"] ::selection {
+  background: #1f6675;
+  color: #fff;
+}
+
+/* Botões cheios: o roxo claro dos tokens é para texto; o fundo precisa de um roxo mais fechado */
+[data-theme="dark"] .btn-primary {
+  background: #5649c2;
+  border-color: #5649c2;
+  color: #fff;
+}
+[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: #6458cf;
+  border-color: #6458cf;
+}
+[data-theme="dark"] .btn-primary:active:not(:disabled) {
+  background: #4a3eae;
+  border-color: #4a3eae;
+}
+[data-theme="dark"] .btn-export,
+[data-theme="dark"] .btn-export:hover:not(:disabled),
+[data-theme="dark"] .btn-export:active:not(:disabled) {
+  background: #fff;
+  border-color: #fff;
+  color: #312783;
+}
+[data-theme="dark"] .btn-export:hover:not(:disabled) { background: #e4e1f7; }
+[data-theme="dark"] .dz-step {
+  background: #5649c2;
+}
+[data-theme="dark"] .dropzone.loaded .dz-step {
+  color: #10251d;
+}
+[data-theme="dark"] .modal-backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+[data-theme="dark"] .modal,
+[data-theme="dark"] .toast {
+  outline: 1px solid var(--border-default);
+}
+
+/* Planilha principal */
+[data-theme="dark"] table.sheet thead th {
+  background: #272e37;
+  border-color: #43505d;
+  color: #c5d0d7;
+}
+[data-theme="dark"] table.sheet thead th.edit-col {
+  background: #1f3a31;
+}
+[data-theme="dark"] table.sheet .col-letter {
+  background: #1b2027;
+  border-color: #5d6d7a;
+  color: #adbbc5;
+}
+[data-theme="dark"] table.sheet tbody td {
+  background: #1b2027;
+  border-color: #353f4a;
+}
+[data-theme="dark"] table.sheet tbody tr:hover td {
+  background: #232a33;
+}
+[data-theme="dark"] table.sheet .gutter {
+  background: #272e37 !important;
+  border-right-color: #43505d;
+  color: #adbbc5;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input:hover,
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn:hover {
+  background: #2b3341;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input:focus,
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn:focus-visible {
+  background: #161a20;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input.is-invalid {
+  background: var(--cbs-erro-bg);
+}
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn.missing {
+  background: var(--cbs-amarelo-050);
+}
+[data-theme="dark"] .obs-side-btn:not(.is-suggest):hover,
+[data-theme="dark"] .obs-side-btn:not(.is-suggest):focus-visible {
+  background: #2b3341;
+  border-color: #43505d;
+}
+[data-theme="dark"] table.sheet.is-resizing .col-resizer::after {
+  background: #7f76d0;
+}
+
+/* Configurações */
+[data-theme="dark"] .mult-btn {
+  background: #1b2027;
+  border-color: #5d6d7a;
+}
+[data-theme="dark"] tr.row-editing td {
+  background: #2b3341;
+}
+[data-theme="dark"] .form-field input:not([type="checkbox"]),
+[data-theme="dark"] .form-field select {
+  background: var(--cbs-neutro-000);
+}

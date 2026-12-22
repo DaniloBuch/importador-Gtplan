@@ -44,6 +44,7 @@ async function main() {
     'url("../assets/fonts/Quicksand-VariableFont_wght.ttf")',
     `url("data:font/ttf;base64,${fontB64}")`
   );
+  const darkCss = await fs.readFile(path.join(__dirname, 'styles/theme-dark.css'), 'utf8');
   const logoB64 = (await fs.readFile(path.join(__dirname, 'assets/brand/logo-branco.svg'))).toString('base64');
 
   const chunks = [];
@@ -58,6 +59,7 @@ async function main() {
     .replace(/\s*<!-- FILE-GUARD:START[\s\S]*?FILE-GUARD:END -->/, '')
     .replace('<link rel="stylesheet" href="./styles/cbs-tokens.css" />', () => `<style>\n${tokensCss}\n</style>`)
     .replace('<link rel="stylesheet" href="./styles/main.css" />', () => `<style>\n${css}\n</style>`)
+    .replace('<link rel="stylesheet" href="./styles/theme-dark.css" />', () => `<style>\n${darkCss}\n</style>`)
     .replace('src="./assets/brand/logo-branco.svg"', `src="data:image/svg+xml;base64,${logoB64}"`);
   singleHtml = singleHtml.replace(
     '<script type="module" src="./src/main.js"></script>',
