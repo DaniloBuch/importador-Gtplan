@@ -11,7 +11,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
   - Validação de caixaria (múltiplo), divergência de valor (`> 3%`), itens Spot (`SemContrato`), ajuste de remessa e cálculo de dias úteis com feriados e exceções configuráveis por cliente/estabelecimento.
 - **Triagem visual e edição não-rígida:**
   - Cards de filtro (`Total`, `Prontas / Alteradas`, `Sem Motivo`, `Sem De-Para`, `Divergências`, `Motivos p/ Revisar`, `Sem Alteração`).
-  - Campo **Observação** totalmente editável (texto livre + inserção rápida de `dd/mm:` + popover de Frases Padrão).
+  - Campo **Observação** totalmente editável (texto livre + inserção rápida de `dd/mm:` + popover de Frases Padrão). Em linhas **sem motivo**, o campo sugere as frases enquanto se digita e a escolha já define o motivo.
   - Seletor pesquisável de **Motivo** filtrado dinamicamente pelo `Cód. Cliente` da linha, com sugestão semântica e matriz de revisão.
 - **Exportação segura em lotes:** gera CSVs no layout exato de 24 colunas (`UTF-8 BOM`, `;`, `ID Ordem` com `'`, nome sem acentos/`ç`) fatiando automaticamente em arquivos de até **1.000 linhas**.
 
@@ -20,7 +20,18 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Modo offline (arquivo único):** abra `dist/gtplan-followup.html` diretamente no navegador.
 - **Servidor local:** execute `start.bat` (ou `node server.mjs`) e acesse `http://127.0.0.1:4173/`.
 - **Gerar bundle após alterações em `src/`:** `node build.mjs`
-- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs`
+- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs`
+
+## Prazo de entrega (dias úteis)
+
+Vale o primeiro que existir: aba **Hospitais** (cliente/loja ou estabelecimento) → **tabela por estado** → aba `leadtime` do
+`bimestreamil.xlsx` (só para estado fora da tabela) → 1 dia útil. As exceções de *Prazos e feriados* são aplicadas depois.
+
+Na tabela por estado o prazo é de **capital** quando a coluna `Cidade` da aba Bimestre é a capital do estado, ou quando a
+transportadora está na lista das que contam como capital (ex.: MEDICALOG). O resto é **interior**, inclusive sem cidade informada.
+A tabela é editada ou importada em *Configurações → Prazos e feriados* e vai para a nuvem da equipe. Pedido **sem NF** soma antes o
+prazo interno para faturar (1 dia útil, editável na mesma tela), para todos os clientes. Passe o mouse na
+**Nova Prev. Entrega** para ver o prazo usado e de onde ele veio.
 
 ## Rastreio da transportadora (aba Bimestre)
 
@@ -49,8 +60,8 @@ na transportadora) já reconhecem os motivos "11. Entrega parcial", "12. Recusa 
 Quando uma linha fica **Sem Motivo** porque o TOTVS faturou a OC com outro código (produto substituto),
 a coluna **CBS** mostra um botão `+ CBS` (verde com o código sugerido quando há um provável).
 O popover lista o que o TOTVS tem naquela mesma OC e ainda não cruzou com nenhuma linha do CSV,
-do mais parecido para o menos parecido. Um clique em **Vincular** salva o vínculo (por padrão só para aquele cliente)
-e recalcula o lote. Também é possível digitar vários códigos separados por vírgula, aqui ou em
+do mais parecido para o menos parecido. Um clique em **Vincular** salva o vínculo (por padrão para todos os clientes;
+marque *Só para o cliente* para restringir) e recalcula o lote. Vínculos cadastrados no app têm prioridade sobre a planilha. Também é possível digitar vários códigos separados por vírgula, aqui ou em
 *Configurações → Vínculos de itens e frases*.
 
 ## Onde os dados ficam salvos
@@ -65,6 +76,9 @@ e recalcula o lote. Também é possível digitar vários códigos separados por 
   Os arquivos CSV e a planilha TOTVS nunca saem do navegador.
 
 ## Vínculos no Excel
+
+Para baixar um `.xlsx` avulso, use **Exportar somente os vínculos** em *Configurações → Vínculos de itens e frases*
+(ou em *Atualizar bases e backup*): só os manuais ou a lista completa. Para uma planilha que se atualiza sozinha:
 
 Rode `supabase/vinculos_excel.sql` no SQL Editor (troque a senha antes). O app passa a espelhar a base original
 de vínculos na tabela `depara_base`, e a visão `vw_depara_completo` entrega a lista completa

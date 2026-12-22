@@ -16,6 +16,7 @@ import {
 } from './dates.js';
 import { GTPLAN_COLUMNS } from './csv.js';
 import { MotiveResolver, normalizeText } from './motiveResolver.js';
+import { resolvePrazoUf } from './prazosUf.js';
 import { findHeaderRow, rowsToObjects } from './xlsxReader.js';
 
 /** Abas da planilha bimestreamil.xlsx usadas pelo app. */
@@ -152,6 +153,7 @@ const BIMESTRE_COLUMNS = {
   nf: ['Nota Fiscal'],
   situacao: ['Situação'],
   transportadora: ['Transportadora'],
+  cidade: ['Cidade', 'Município'],
   status: ['Status Transportadora'],
   ultimaOcorrencia: ['Última Ocorrência'],
   previsao: ['Previsão Entrega', 'Previsão de Entrega'],
@@ -183,6 +185,7 @@ export function indexLogistica(bimestreRows = []) {
       nf: /^\d+$/.test(nfDigits) && nfDigits !== '0' ? nfDigits : '',
       situacao: get(row, 'situacao'),
       transportadora: get(row, 'transportadora').replace(/^\d+\s+/, ''),
+      cidade: get(row, 'cidade'),
       status,
       ultimaOcorrencia: parseAnyDate(get(row, 'ultimaOcorrencia')),
       previsao,
@@ -194,6 +197,19 @@ export function indexLogistica(bimestreRows = []) {
     const k = `${pedido}|${produto}`;
     if (!out.has(k)) out.set(k, []);
     out.get(k).push(info);
+  }
+  return out;
+}
+
+/** Cidade de cada loja (cliente|loja), para o item que não está na aba Bimestre. */
+function indexCidades(bimestreRows = []) {
+  const col = pickColumns(bimestreRows, { cliente: ['Cliente'], loja: ['Loja'], cidade: ['Cidade', 'Município'] });
+  const out = new Map();
+  if (!col.cliente || !col.loja || !col.cidade) return out;
+  for (const row of bimestreRows) {
+    const k = `${stripLeadingZeros(row[col.cliente])}|${stripLeadingZeros(row[col.loja])}`;
+    const cidade = String(row[col.cidade] ?? '').trim();
+    if (cidade && !out.has(k)) out.set(k, cidade);
   }
   return out;
 }
@@ -330,6 +346,7 @@ export function indexTotvsWorkbook(sheets) {
     semContratoByCbs,
     lojasByClienteLoja,
     leadtimeUF,
+    cidadeByLoja: indexCidades(sheets['Bimestre'] || []),
     hasLogistica: logByPedProd.size > 0,
     stats: {
       dadosSimplificados: dadosSimp.length,
@@ -493,9 +510,10 @@ export function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult =
     }
   };
 
-  for (const b of visibleBase) registerBase(b);
-  // Custom De-Para do usuário sobrescreve/prioriza
+  // Os vínculos do usuário entram primeiro: quando o item também está na planilha, vale o do usuário
+  // (inclusive o vínculo "para todos os clientes"; o exclusivo de um cliente vem antes de todos)
   for (const c of customDePara) registerBase(c);
+  for (const b of visibleBase) registerBase(b);
 
   return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
 }
@@ -524,10 +542,11 @@ export function buildHospitalIndex(hospitais = [], customRules = {}) {
   return { byClientLoja, byEstab, customRules };
 }
 
-function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, clientRules = {} }) {
+function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, prazosUF = null, cidadeByLoja = null, clientRules = {} }) {
   let sla = 1;
   let uf = totvsRow?.estado || '';
   let source = 'default';
+  let origem = 'padrão (sem cadastro do cliente nem do estado)';
 
   // 1. Tenta regra customizada por Cód. Cliente + Estab ou só Estab
   const estabNorm = normalizeText(estab);
@@ -541,6 +560,7 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
       sla = hosp.sla;
       uf = hosp.uf || uf;
       source = 'hospitais_cnpj';
+      origem = 'aba Hospitais';
     }
   }
 
@@ -550,12 +570,27 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
       sla = hosp.sla;
       uf = hosp.uf || uf;
       source = 'hospitais_estab';
+      origem = 'aba Hospitais';
     }
   }
 
-  if (source === 'default' && uf && leadtimeUF[uf]) {
-    sla = leadtimeUF[uf];
-    source = 'leadtime_uf';
+  if (source === 'default' && uf) {
+    const log = totvsRow?.logistica;
+    const cidade = log?.cidade
+      || cidadeByLoja?.get(`${stripLeadingZeros(totvsRow?.cliente)}|${stripLeadingZeros(totvsRow?.loja)}`)
+      || '';
+    const prazo = resolvePrazoUf(prazosUF, { uf, cidade, transportadora: log?.transportadora });
+    if (prazo) {
+      sla = prazo.dias;
+      source = 'prazos_uf';
+      const porque = { cidade, transportadora: log?.transportadora, sem_cidade: 'cidade não informada' }[prazo.motivo];
+      origem = `${uf} ${prazo.local} (${porque})`;
+    } else if (leadtimeUF[uf]) {
+      // Estado fora da tabela de prazos: vale a aba "leadtime" da planilha TOTVS
+      sla = leadtimeUF[uf];
+      source = 'leadtime_uf';
+      origem = `${uf} (aba leadtime)`;
+    }
   }
 
   // Exceções configuráveis por estabelecimento/cliente (Decisão 5)
@@ -583,7 +618,11 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
     if (typeof ruleEstab.shortForaLtObs === 'boolean') shortForaLtObs = ruleEstab.shortForaLtObs;
   }
 
-  return { sla: Math.max(1, sla + extraSla), uf, shortForaLtObs };
+  const fixo = Number.isFinite(ruleEstab?.slaOverride) || Number.isFinite(ruleClient?.slaOverride);
+  if (fixo) origem = 'regra do cliente/estabelecimento';
+  if (extraSla) origem += `, ${extraSla > 0 ? '+' : ''}${extraSla} por exceção`;
+
+  return { sla: Math.max(1, sla + extraSla), uf, shortForaLtObs, source, origem };
 }
 
 // Tamanhos que decidem o item (fralda M x G, luva P x M...): mantidos mesmo com 1-2 letras
@@ -840,6 +879,7 @@ export function processFollowUpBatch(csvRows, context) {
     motiveResolver,
     holidays = [],
     clientRules = {},
+    prazosUF = null,
     now = new Date()
   } = context;
 
@@ -850,6 +890,9 @@ export function processFollowUpBatch(csvRows, context) {
     SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2,
     ...(totvsIdx?.leadtimeUF || {})
   };
+
+  // Pedido ainda sem NF: antes do prazo de entrega vem o prazo interno para faturar
+  const diasFaturar = prazosUF?.diasFaturar || 0;
 
   const processed = csvRows.map(({ rowIndex, raw }) => {
     const codCliente = raw['Cód. Cliente'];
@@ -871,12 +914,14 @@ export function processFollowUpBatch(csvRows, context) {
     const hasDePara = Boolean(codCBS);
     const hasTotvs = Boolean(totvsRow);
 
-    const { sla, shortForaLtObs } = resolveSlaAndRule({
+    const { sla, shortForaLtObs, source: prazoFonte, origem: prazoOrigem } = resolveSlaAndRule({
       codCliente,
       estab,
       totvsRow,
       hospitalIdx,
       leadtimeUF,
+      prazosUF,
+      cidadeByLoja: totvsIdx?.cidadeByLoja,
       clientRules
     });
 
@@ -929,7 +974,7 @@ export function processFollowUpBatch(csvRows, context) {
         const volta = parseRupturaDate(totvsRow.rupturaRaw, today);
         novaPrevDate = volta && volta.getTime() >= today.getTime()
           ? addWorkdays(volta, sla, holidaySet)
-          : maxDate(addWorkdays(today, sla, holidaySet), totvsRow.dataEntrega) || prevAtual;
+          : maxDate(addWorkdays(today, diasFaturar + sla, holidaySet), totvsRow.dataEntrega) || prevAtual;
       } else if (deliveredAt) {
         // Entrega confirmada pela transportadora: a data real vence qualquer estimativa
         novaPrevDate = deliveredAt;
@@ -942,7 +987,7 @@ export function processFollowUpBatch(csvRows, context) {
         const dtTrab = dtNfDate ? addWorkdays(dtNfDate, sla, holidaySet) : null;
         novaPrevDate = maxDate(dtTrab, totvsRow.dataEntrega) || prevAtual;
       } else if (numNfOut !== '') {
-        const dtFat = addWorkdays(today, sla, holidaySet);
+        const dtFat = addWorkdays(today, diasFaturar + sla, holidaySet);
         novaPrevDate = maxDate(dtFat, totvsRow.dataEntrega) || prevAtual;
       } else if (totvsRow.dataEntrega) {
         novaPrevDate = totvsRow.dataEntrega;
@@ -1203,6 +1248,7 @@ export function processFollowUpBatch(csvRows, context) {
           : null,
         alertas,
         hasOcorrencia: alertas.length > 0,
+        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem } : null,
         unchanged,
         editedByUser: false
       }

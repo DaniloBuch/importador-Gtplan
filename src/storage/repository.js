@@ -4,6 +4,8 @@
  * Futuramente basta trocar esta implementação por um adaptador HTTP/SQL sem alterar o motor.
  */
 
+import { DEFAULT_PRAZOS_UF } from '../core/prazosUf.js';
+
 const DB_NAME = 'gtplan_followup_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'kv_store';
@@ -52,12 +54,12 @@ export function createDefaultConfig(seedData) {
     frases: normalizeFrases(seedData.frases),
     motiveSlugMap: seedData.motiveSlugMap || [],
     motivos: seedData.motivos || [],
-    leadtimeUF: seedData.leadtimeUF || { SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2 },
     // Dados personalizáveis pelo usuário (futuro Banco de Dados)
     customDePara: [],       // [{ id, codCliente, codItem, descItem, codCBS, mult }]
     cbsMult: {},            // { [codCBS]: múltiplo } definido pelo usuário (vale para todos os vínculos do CBS)
     deParaHidden: [],       // chaves 'codItem|codCBS' de itens da todasBases excluídos/substituídos pelo usuário
     motiveOverrides: {},    // { [codCliente]: { [slug]: codigo } }
+    prazosUF: structuredClone(DEFAULT_PRAZOS_UF), // prazo por estado (capital/interior) de quem não está em Hospitais
     holidays: [],           // ['2026-11-20', '2026-12-25']
     clientRules: {
       enableLegacyExceptions: true,

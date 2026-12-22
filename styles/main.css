@@ -2196,3 +2196,12 @@ tr.row-editing td { background: #f5f8ff; }
 tr.row-hidden td { color: var(--text-muted, #8a8a8a); text-decoration: line-through; }
 tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: none; }
 .btn.has-warn:not(.btn-primary) { color: var(--cbs-amarelo-700, #8a5a00); border-color: currentColor; }
+
+/* Autocomplete da Observação (linhas sem motivo) */
+.obs-ac {
+  width: 440px;
+}
+
+.obs-ac .floating-popover-list {
+  max-height: 240px;
+}
