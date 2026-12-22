@@ -388,6 +388,28 @@ const tableCtrl = new TriageTableController({
   }
 });
 
+// Tema claro/escuro: preferência de cada navegador (não vai para a nuvem da equipe)
+const btnTheme = document.getElementById('btn-theme');
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function renderThemeButton() {
+  const label = isDark() ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+  btnTheme.innerHTML = icon(isDark() ? 'sun' : 'moon');
+  btnTheme.title = label;
+  btnTheme.setAttribute('aria-label', label);
+}
+btnTheme.addEventListener('click', () => {
+  const dark = !isDark();
+  if (dark) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  try {
+    localStorage.setItem('gtplan_theme', dark ? 'dark' : 'light');
+  } catch {
+    // storage bloqueado: vale só até fechar a página
+  }
+  renderThemeButton();
+});
+renderThemeButton();
+
 const adminModal = new AdminModalController({
   backdropEl: document.getElementById('admin-backdrop'),
   titleEl: document.getElementById('admin-title'),

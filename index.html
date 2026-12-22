@@ -13,6 +13,13 @@
   <!-- FILE-GUARD:END -->
   <link rel="stylesheet" href="./styles/cbs-tokens.css" />
   <link rel="stylesheet" href="./styles/main.css" />
+  <link rel="stylesheet" href="./styles/theme-dark.css" />
+  <script>
+    // Aplica o tema salvo antes de desenhar a página (evita piscar claro → escuro)
+    try {
+      if (localStorage.getItem('gtplan_theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch { /* storage bloqueado: fica no claro */ }
+  </script>
 </head>
 <body>
   <header class="app-header">
@@ -31,6 +38,7 @@
         Revisar motivos
         <span class="badge-count" id="btn-review-count" hidden>0</span>
       </button>
+      <button type="button" class="btn btn-header" id="btn-theme" aria-label="Mudar para o tema escuro"></button>
       <button type="button" class="btn btn-header" id="btn-open-admin" title="Prazos, feriados, vínculos de itens, frases, bases e backup">Configurações</button>
     </nav>
 

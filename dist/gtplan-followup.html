@@ -2466,6 +2466,172 @@ tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: no
 }
 
 </style>
+  <style>
+/*
+ * Tema escuro: só vale com <html data-theme="dark"> (botão no cabeçalho, escolha salva no navegador).
+ * Carregado depois de main.css. Primeiro redefine os tokens; no fim, corrige os pontos em que o
+ * main.css usa cor fixa ou usa o mesmo token como fundo e como texto.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --cbs-neutro-000: #1b2027;
+  --cbs-neutro-025: #20262e;
+  --cbs-neutro-050: #272e37;
+  --cbs-neutro-100: #303944;
+  --cbs-neutro-200: #43505d;
+  --cbs-neutro-300: #5d6d7a;
+  --cbs-neutro-400: #7c909d;
+  --cbs-neutro-500: #9aabb6;
+  --cbs-neutro-600: #adbbc5;
+  --cbs-neutro-700: #c5d0d7;
+  --cbs-neutro-800: #dfe6ea;
+  --cbs-neutro-900: #f4f7f8;
+
+  --cbs-roxo: #bdb7f2;
+  --cbs-roxo-700: #cbc6f6;
+  --cbs-roxo-600: #bdb7f2;
+  --cbs-roxo-500: #9d95e3;
+  --cbs-roxo-400: #7f76d0;
+  --cbs-roxo-100: #3b3669;
+  --cbs-roxo-050: #2b294a;
+
+  --cbs-azul: #35b8ce;
+  --cbs-azul-700: #74d3e1;
+  --cbs-azul-100: #1f4b56;
+  --cbs-azul-050: #15323b;
+
+  --cbs-amarelo-700: #f0c25a;
+  --cbs-amarelo-200: #6b5216;
+  --cbs-amarelo-050: #352b12;
+
+  --cbs-sucesso: #56c993;
+  --cbs-sucesso-bg: #16352b;
+  --cbs-erro: #f4968b;
+  --cbs-erro-bg: #42211f;
+
+  --surface-page: #12161b;
+  --surface-inverse: #251d63;
+  --surface-inverse-deep: #30277c;
+  --text-on-brand: #ffffff;
+  --text-on-accent: #141b1f;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 14px 32px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme="dark"] ::selection {
+  background: #1f6675;
+  color: #fff;
+}
+
+/* Botões cheios: o roxo claro dos tokens é para texto; o fundo precisa de um roxo mais fechado */
+[data-theme="dark"] .btn-primary {
+  background: #5649c2;
+  border-color: #5649c2;
+  color: #fff;
+}
+[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: #6458cf;
+  border-color: #6458cf;
+}
+[data-theme="dark"] .btn-primary:active:not(:disabled) {
+  background: #4a3eae;
+  border-color: #4a3eae;
+}
+[data-theme="dark"] .btn-export,
+[data-theme="dark"] .btn-export:hover:not(:disabled),
+[data-theme="dark"] .btn-export:active:not(:disabled) {
+  background: #fff;
+  border-color: #fff;
+  color: #312783;
+}
+[data-theme="dark"] .btn-export:hover:not(:disabled) { background: #e4e1f7; }
+[data-theme="dark"] .dz-step {
+  background: #5649c2;
+}
+[data-theme="dark"] .dropzone.loaded .dz-step {
+  color: #10251d;
+}
+[data-theme="dark"] .modal-backdrop {
+  background: rgba(0, 0, 0, 0.62);
+}
+[data-theme="dark"] .modal,
+[data-theme="dark"] .toast {
+  outline: 1px solid var(--border-default);
+}
+
+/* Planilha principal */
+[data-theme="dark"] table.sheet thead th {
+  background: #272e37;
+  border-color: #43505d;
+  color: #c5d0d7;
+}
+[data-theme="dark"] table.sheet thead th.edit-col {
+  background: #1f3a31;
+}
+[data-theme="dark"] table.sheet .col-letter {
+  background: #1b2027;
+  border-color: #5d6d7a;
+  color: #adbbc5;
+}
+[data-theme="dark"] table.sheet tbody td {
+  background: #1b2027;
+  border-color: #353f4a;
+}
+[data-theme="dark"] table.sheet tbody tr:hover td {
+  background: #232a33;
+}
+[data-theme="dark"] table.sheet .gutter {
+  background: #272e37 !important;
+  border-right-color: #43505d;
+  color: #adbbc5;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input:hover,
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn:hover {
+  background: #2b3341;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input:focus,
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn:focus-visible {
+  background: #161a20;
+}
+[data-theme="dark"] table.sheet td.edit .cell-input.is-invalid {
+  background: var(--cbs-erro-bg);
+}
+[data-theme="dark"] table.sheet td.edit .motive-picker-btn.missing {
+  background: var(--cbs-amarelo-050);
+}
+[data-theme="dark"] .obs-side-btn:not(.is-suggest):hover,
+[data-theme="dark"] .obs-side-btn:not(.is-suggest):focus-visible {
+  background: #2b3341;
+  border-color: #43505d;
+}
+[data-theme="dark"] table.sheet.is-resizing .col-resizer::after {
+  background: #7f76d0;
+}
+
+/* Configurações */
+[data-theme="dark"] .mult-btn {
+  background: #1b2027;
+  border-color: #5d6d7a;
+}
+[data-theme="dark"] tr.row-editing td {
+  background: #2b3341;
+}
+[data-theme="dark"] .form-field input:not([type="checkbox"]),
+[data-theme="dark"] .form-field select {
+  background: var(--cbs-neutro-000);
+}
+
+</style>
+  <script>
+    // Aplica o tema salvo antes de desenhar a página (evita piscar claro → escuro)
+    try {
+      if (localStorage.getItem('gtplan_theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch { /* storage bloqueado: fica no claro */ }
+  </script>
 </head>
 <body>
   <header class="app-header">
@@ -2484,6 +2650,7 @@ tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: no
         Revisar motivos
         <span class="badge-count" id="btn-review-count" hidden>0</span>
       </button>
+      <button type="button" class="btn btn-header" id="btn-theme" aria-label="Mudar para o tema escuro"></button>
       <button type="button" class="btn btn-header" id="btn-open-admin" title="Prazos, feriados, vínculos de itens, frases, bases e backup">Configurações</button>
     </nav>
 
@@ -6083,6 +6250,8 @@ const LUCIDE = {
   search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
   truck: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
   'external-link': '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/>',
+  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
 };function icon(name, extraClass = '') {
   const body = LUCIDE[name];
@@ -7402,7 +7571,7 @@ function esc(val) {
           <tbody>
             ${
               filtered.length === 0
-                ? '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">Nenhuma regra corresponde ao filtro atual.</td></tr>'
+                ? '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">Nenhuma regra corresponde ao filtro atual.</td></tr>'
                 : filtered
                     .map((item) => {
                       const clientMotives = resolver.getClientMotives(item.codCliente);
@@ -7544,7 +7713,7 @@ function esc(val) {
             <tbody>
               ${
                 clientEntries.length + estabEntries.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhuma regra customizada além das legadas.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma regra customizada além das legadas.</td></tr>'
                   : [
                       ...clientEntries.map(([k, v]) => `<tr><td>Cód. Cliente</td><td class="mono">${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="client:${esc(k)}">Remover</button></td></tr>`),
                       ...estabEntries.map(([k, v]) => `<tr><td>Estab.</td><td>${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="estab:${esc(k)}">Remover</button></td></tr>`)
@@ -7787,7 +7956,7 @@ function esc(val) {
             <tbody>
               ${
                 customDePara.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
                   : customDePara
                       .map(
                         (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td>${this._multCellHtml(String(d.codCBS).padStart(6, '0'), multInfo)}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
@@ -8528,7 +8697,7 @@ function esc(val) {
           <tbody>
             ${
               pageRows.length === 0
-                ? '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
+                ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
           </tbody>
@@ -9060,6 +9229,28 @@ const tableCtrl = new TriageTableController({
     });
   }
 });
+
+// Tema claro/escuro: preferência de cada navegador (não vai para a nuvem da equipe)
+const btnTheme = document.getElementById('btn-theme');
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function renderThemeButton() {
+  const label = isDark() ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+  btnTheme.innerHTML = icon(isDark() ? 'sun' : 'moon');
+  btnTheme.title = label;
+  btnTheme.setAttribute('aria-label', label);
+}
+btnTheme.addEventListener('click', () => {
+  const dark = !isDark();
+  if (dark) document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
+  try {
+    localStorage.setItem('gtplan_theme', dark ? 'dark' : 'light');
+  } catch {
+    // storage bloqueado: vale só até fechar a página
+  }
+  renderThemeButton();
+});
+renderThemeButton();
 
 const adminModal = new AdminModalController({
   backdropEl: document.getElementById('admin-backdrop'),

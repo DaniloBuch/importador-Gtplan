@@ -190,7 +190,7 @@ export class AdminModalController {
           <tbody>
             ${
               filtered.length === 0
-                ? '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">Nenhuma regra corresponde ao filtro atual.</td></tr>'
+                ? '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">Nenhuma regra corresponde ao filtro atual.</td></tr>'
                 : filtered
                     .map((item) => {
                       const clientMotives = resolver.getClientMotives(item.codCliente);
@@ -332,7 +332,7 @@ export class AdminModalController {
             <tbody>
               ${
                 clientEntries.length + estabEntries.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhuma regra customizada além das legadas.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma regra customizada além das legadas.</td></tr>'
                   : [
                       ...clientEntries.map(([k, v]) => `<tr><td>Cód. Cliente</td><td class="mono">${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="client:${esc(k)}">Remover</button></td></tr>`),
                       ...estabEntries.map(([k, v]) => `<tr><td>Estab.</td><td>${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="estab:${esc(k)}">Remover</button></td></tr>`)
@@ -575,7 +575,7 @@ export class AdminModalController {
             <tbody>
               ${
                 customDePara.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:#64748b;">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhum vínculo manual ainda. Os itens da planilha todasBases já são reconhecidos automaticamente.</td></tr>'
                   : customDePara
                       .map(
                         (d, idx) => `<tr><td class="mono">${esc(d.codCliente || 'Todos')}</td><td class="mono">${esc(d.codItem)}</td><td>${esc(d.descItem)}</td><td class="mono"><strong>${esc(d.codCBS)}</strong></td><td>${this._multCellHtml(String(d.codCBS).padStart(6, '0'), multInfo)}</td><td><button type="button" class="btn btn-xs" data-del-depara="${idx}">Remover</button></td></tr>`
@@ -1316,7 +1316,7 @@ export class AdminModalController {
           <tbody>
             ${
               pageRows.length === 0
-                ? '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:20px;">Nenhum registro encontrado.</td></tr>'
+                ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
           </tbody>
