@@ -15,18 +15,14 @@ import {
   todayUtc
 } from './dates.js';
 import { GTPLAN_COLUMNS } from './csv.js';
-import { MotiveResolver, normalizeText } from './motiveResolver.js';
+import { contemAlguma, normalizeText } from './motiveResolver.js';
+import { DEFAULT_PARAMETROS, preencher } from './parametros.js';
 import { resolvePrazoUf } from './prazosUf.js';
+import { compilarRegras, textoDaRegra } from './regrasCustom.js';
 import { findHeaderRow, rowsToObjects } from './xlsxReader.js';
 
 /** Abas da planilha bimestreamil.xlsx usadas pelo app. */
 export const TOTVS_SHEET_NAMES = ['Dados Simplificados', 'AjusteRemessa', 'SemContrato', 'LojasNoGtplan', 'leadtime', 'Bimestre'];
-
-/**
- * Previsão da transportadora vencida há mais que isso (dias corridos) sem baixa de entrega:
- * o status é tratado como parado/desatualizado (a regra por prazo decide e a linha vai para conferência).
- */
-export const CARRIER_STALE_DAYS = 7;
 
 /**
  * Converte as abas lidas pelo xlsxReader em objetos por cabeçalho.
@@ -470,7 +466,7 @@ export function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult =
   const byCbs = new Map();        // codCBS6 -> item
   const validCbsSet = new Set();
 
-  const registerBase = (entry) => {
+  const registerBase = (entry, manual = false) => {
     const codCBS = pad6(entry.codCBS);
     if (!codCBS) return;
     const item = {
@@ -481,7 +477,9 @@ export function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult =
       descCBS: String(entry.descCBS ?? '').trim(),
       // Múltiplo vem do CÓDIGO CBS (mesmo valor em todos os vínculos); null = usar TOTVS
       mult: multByCbs.get(codCBS)?.mult ?? null,
-      codCliente: entry.codCliente ? String(entry.codCliente).trim() : ''
+      codCliente: entry.codCliente ? String(entry.codCliente).trim() : '',
+      manual,
+      criadoEm: manual ? Date.parse(entry.createdAt) || 0 : 0
     };
     validCbsSet.add(codCBS);
     if (!byCbs.has(codCBS)) byCbs.set(codCBS, item);
@@ -512,7 +510,7 @@ export function buildDeParaIndex(todasBases = [], customDePara = [], { cbsMult =
 
   // Os vínculos do usuário entram primeiro: quando o item também está na planilha, vale o do usuário
   // (inclusive o vínculo "para todos os clientes"; o exclusivo de um cliente vem antes de todos)
-  for (const c of customDePara) registerBase(c);
+  for (const c of customDePara) registerBase(c, true);
   for (const b of visibleBase) registerBase(b);
 
   return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
@@ -542,8 +540,8 @@ export function buildHospitalIndex(hospitais = [], customRules = {}) {
   return { byClientLoja, byEstab, customRules };
 }
 
-function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, prazosUF = null, cidadeByLoja = null, clientRules = {} }) {
-  let sla = 1;
+function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, prazosUF = null, cidadeByLoja = null, clientRules = {}, parametros = DEFAULT_PARAMETROS }) {
+  let sla = parametros.prazoPadrao;
   let uf = totvsRow?.estado || '';
   let source = 'default';
   let origem = 'padrão (sem cadastro do cliente nem do estado)';
@@ -600,11 +598,14 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
   let extraSla = 0;
   let shortForaLtObs = false;
 
-  // Defaults herdados (podem ser desligados/alterados pelo usuário em Configurações)
-  const useLegacyExceptions = clientRules?.enableLegacyExceptions !== false;
-  if (useLegacyExceptions) {
-    if (estabNorm.includes('santa helena')) extraSla += 2;
-    if (estabNorm.includes('santa joana')) shortForaLtObs = true;
+  // Exceções pelo nome do estabelecimento (lista editável em Prazos e feriados)
+  if (clientRules?.enableLegacyExceptions !== false) {
+    for (const ex of parametros.excecoesEstab || []) {
+      const trecho = normalizeText(ex.contem);
+      if (!trecho || !estabNorm.includes(trecho)) continue;
+      extraSla += Number(ex.extraSla) || 0;
+      if (ex.textoCurto) shortForaLtObs = true;
+    }
   }
 
   if (ruleClient) {
@@ -686,7 +687,26 @@ export function descSimilarity(a, b) {
   return Math.min(1, hit / Math.min(total(ta), total(tb)));
 }
 
-function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
+/**
+ * O vínculo com um código "fora do portfólio" (ex.: 999999) não é definitivo: se o item também tem um
+ * CBS de verdade, decide qual dos dois vale agora.
+ *   - código fora do portfólio vindo da planilha: perde para qualquer CBS de verdade
+ *   - vindo da equipe: perde para um CBS que a equipe vinculou depois (ou só para este cliente);
+ *     na mesma data, vale o CBS de verdade
+ */
+function escolherVinculo(primary, vinculos, codigosFora) {
+  if (!primary) return primary;
+  const ehFora = (m) => codigosFora.has(m.codCBS);
+  if (ehFora(primary)) {
+    return vinculos.find((m) => !ehFora(m) && (!primary.manual || (m.manual && m.criadoEm >= primary.criadoEm))) || primary;
+  }
+  if (primary.manual) {
+    return vinculos.find((m) => ehFora(m) && m.manual && m.criadoEm > primary.criadoEm && (m.codCliente || !primary.codCliente)) || primary;
+  }
+  return primary;
+}
+
+function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx, codigosFora }) {
   const codCliente = raw['Cód. Cliente'];
   const codItem = raw['Cód. Item'];
   const descItem = raw['Desc. Item'];
@@ -711,6 +731,9 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
     codItemMatches[0] ||
     descMatches[0] ||
     null;
+
+  const vinculos = [...clientScoped, ...concatMatches, ...codItemMatches, ...descMatches];
+  primaryItem = escolherVinculo(primaryItem, vinculos, codigosFora);
 
   // Coleta todos os codCBS candidatos para buscar no TOTVS (espelhando FILTER + VSTACK do scripts.txt)
   const candidateCbs = [];
@@ -771,9 +794,10 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
 
   // Se o TOTVS cruzou por um CBS alternativo, ele passa a ser o item principal (caixaria/mult. corretos)
   if (totvsRow?.produto) {
-    const all = [...clientScoped, ...concatMatches, ...codItemMatches, ...descMatches];
-    const matchedItem = all.find((m) => m.codCBS === totvsRow.produto);
+    const matchedItem = vinculos.find((m) => m.codCBS === totvsRow.produto);
     if (matchedItem) primaryItem = matchedItem;
+    // Faturado com um código de verdade: deixa de valer o "fora do portfólio"
+    else if (primaryItem && codigosFora.has(primaryItem.codCBS)) primaryItem = null;
   }
 
   if (!primaryItem && totvsRow?.produto && deParaIdx.validCbsSet.has(totvsRow.produto)) {
@@ -808,19 +832,18 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
     totvsRow,
     matchedOc,
     candidateCbs,
-    ocSuggestions
+    ocSuggestions,
+    foraPortfolio: !totvsRow && codigosFora.has(primaryItem?.codCBS)
   };
 }
 
-function formatRupturaObs(rupturaRaw, today) {
+function formatRupturaObs(rupturaRaw, today, P) {
   const s = String(rupturaRaw ?? '').trim();
-  if (!s) return `${formatShortBRDate(today)}: Item em falta, sem previsao de normalizacao`;
+  if (!s) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
   // Se rupturaRaw for data serial/BR ou texto dd/mmm
   const parsed = parseAnyDate(s);
-  if (parsed && parsed.getTime() >= today.getTime()) {
-    return `${formatShortBRDate(today)}: Item em falta. Previsao de normalizacao para ${formatShortBRDate(parsed)}`;
-  }
-  return `${formatShortBRDate(today)}: Item em falta. Previsao de normalizacao para ${s}`;
+  const volta = parsed && parsed.getTime() >= today.getTime() ? formatShortBRDate(parsed) : s;
+  return `${formatShortBRDate(today)}: ${preencher(P.txtFaltaPrevisao, { volta })}`;
 }
 
 const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
@@ -845,16 +868,16 @@ export function parseRupturaDate(text, today) {
 }
 
 /** Complemento da observação de faturamento parcial: o que aconteceu com o saldo. */
-function saldoParcialText(situacaoNorm, rupturaRaw, today) {
-  if (situacaoNorm.includes('eliminad')) return 'Saldo restante cancelado';
+function saldoParcialText(situacaoNorm, rupturaRaw, today, P) {
+  if (situacaoNorm.includes('eliminad')) return P.txtSaldoCancelado;
   if (situacaoNorm.includes('sem saldo')) {
     const volta = parseRupturaDate(rupturaRaw, today);
     return volta && volta.getTime() >= today.getTime()
-      ? `Saldo restante em falta, previsao de normalizacao para ${formatShortBRDate(volta)}`
-      : 'Saldo restante em falta, sem previsao de normalizacao';
+      ? preencher(P.txtSaldoFaltaPrevisao, { volta: formatShortBRDate(volta) })
+      : P.txtSaldoFalta;
   }
-  if (/separa|conferencia|faturar|liberacao/.test(situacaoNorm)) return 'Saldo restante em separacao';
-  return 'Saldo restante pendente';
+  if (/separa|conferencia|faturar|liberacao/.test(situacaoNorm)) return P.txtSaldoSeparacao;
+  return P.txtSaldoPendente;
 }
 
 const ALERTAS = {
@@ -880,11 +903,19 @@ export function processFollowUpBatch(csvRows, context) {
     holidays = [],
     clientRules = {},
     prazosUF = null,
+    regras = [], // regras personalizadas, na ordem em que valem
+    parametros = {},
     now = new Date()
   } = context;
 
+  const P = { ...DEFAULT_PARAMETROS, ...parametros };
+  const regrasAtivas = compilarRegras(regras);
+  const codigosFora = new Set((P.codigosForaPortfolio || []).map(pad6));
+  const sufixosFalta = (P.sufixosFalta || []).map((s) => `(${String(s).toLowerCase()})`);
+
   const today = todayUtc(now);
   const todayShort = formatShortBRDate(today);
+  const texto = (chave, vars) => `${todayShort}: ${preencher(P[chave], vars)}`;
   const holidaySet = new Set(holidays);
   const leadtimeUF = {
     SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2,
@@ -905,16 +936,17 @@ export function processFollowUpBatch(csvRows, context) {
     const obsAntiga = raw['Observação'] || '';
     const motivoAntigoRaw = raw['Motivo'] || '';
 
-    const { primaryItem, codCBS, multiplicador, totvsRow, matchedOc, candidateCbs, ocSuggestions } = resolveDeParaAndTotvs({
+    const { primaryItem, codCBS, multiplicador, totvsRow, matchedOc, candidateCbs, ocSuggestions, foraPortfolio } = resolveDeParaAndTotvs({
       raw,
       deParaIdx,
-      totvsIdx
+      totvsIdx,
+      codigosFora
     });
 
     const hasDePara = Boolean(codCBS);
     const hasTotvs = Boolean(totvsRow);
 
-    const { sla, shortForaLtObs, source: prazoFonte, origem: prazoOrigem } = resolveSlaAndRule({
+    let { sla, uf, shortForaLtObs, source: prazoFonte, origem: prazoOrigem } = resolveSlaAndRule({
       codCliente,
       estab,
       totvsRow,
@@ -922,8 +954,52 @@ export function processFollowUpBatch(csvRows, context) {
       leadtimeUF,
       prazosUF,
       cidadeByLoja: totvsIdx?.cidadeByLoja,
-      clientRules
+      clientRules,
+      parametros: P
     });
+
+    // Regras personalizadas: o que cada campo vale nesta linha
+    const logLinha = totvsRow?.logistica;
+    const linha = {
+      cod_cliente: codCliente,
+      cliente: raw['Cliente'],
+      estab,
+      cod_item: raw['Cód. Item'],
+      desc_item: raw['Desc. Item'],
+      num_oc: raw['Núm. OC'],
+      qtd_pendente: qtdPendente,
+      val_unit: valUnitGtplan,
+      dt_oc: dtOc,
+      dt_original: dtOrig,
+      prev_atual: prevAtual,
+      obs_atual: obsAntiga,
+      motivo_atual: motivoAntigoRaw,
+      cbs: codCBS,
+      desc_totvs: totvsRow?.descrProdut,
+      pedido: totvsRow?.pedido,
+      nf: stripLeadingZeros(totvsRow?.notaFiscal).replace(/^0$/, ''),
+      uf,
+      cidade: logLinha?.cidade || totvsIdx?.cidadeByLoja?.get(`${stripLeadingZeros(totvsRow?.cliente)}|${stripLeadingZeros(totvsRow?.loja)}`) || '',
+      saldo: totvsRow?.saldoDisp,
+      bloqueio: totvsRow?.bloqEstoque,
+      valor_totvs: totvsRow?.valorUnit,
+      situacao_totvs: logLinha?.situacao,
+      transportadora: logLinha?.transportadora,
+      status_transp: logLinha?.status
+    };
+    const regrasUsadas = new Map();
+    const usarRegra = (r, o) => {
+      if (!regrasUsadas.has(r.id)) regrasUsadas.set(r.id, { id: r.id, nome: r.nome, fez: [] });
+      regrasUsadas.get(r.id).fez.push(o);
+    };
+    const regraPrazo = regrasAtivas.find((r) => r.acoes.prazo && r.bate(linha));
+    if (regraPrazo) {
+      const { tipo, dias } = regraPrazo.acoes.prazo;
+      sla = tipo === 'fixo' ? dias : Math.max(1, sla + dias);
+      prazoFonte = 'regra';
+      prazoOrigem = tipo === 'fixo' ? `regra "${regraPrazo.nome}"` : `${prazoOrigem}, ${dias > 0 ? '+' : ''}${dias} pela regra "${regraPrazo.nome}"`;
+      usarRegra(regraPrazo, 'prazo');
+    }
 
     // 1. Núm. NF / Pedido & Dt. NF
     let numNfNum = 0;
@@ -954,7 +1030,7 @@ export function processFollowUpBatch(csvRows, context) {
     let carrierStaleDays = 0;
     if (carrierCat === 'em_transito' && rastreio.previsao) {
       const lateDays = diffCalendarDays(today, rastreio.previsao);
-      if (lateDays > CARRIER_STALE_DAYS) {
+      if (lateDays > P.diasRastreioParado) {
         // Previsão vencida há muito tempo sem baixa: status parado, decide pela regra de prazo
         carrierStaleDays = lateDays;
         carrierCat = 'sem_info';
@@ -998,11 +1074,11 @@ export function processFollowUpBatch(csvRows, context) {
 
     // 3. Validação de Caixaria (obsCaixaria)
     let obsCaixaria = '';
-    if (hasDePara && multiplicador > 0 && qtdPendente > 0) {
+    if (hasDePara && !foraPortfolio && multiplicador > 0 && qtdPendente > 0) {
       const ratio = qtdPendente / multiplicador;
       // Tolerância de ponto flutuante
       if (Math.abs(ratio - Math.round(ratio)) > 1e-6) {
-        obsCaixaria = `${todayShort}: Ajustar quantidade, item multiplo de ${multiplicador} unidades`;
+        obsCaixaria = texto('txtEmbalagem', { multiplo: multiplicador });
       }
     }
 
@@ -1010,10 +1086,10 @@ export function processFollowUpBatch(csvRows, context) {
     let obsValor = '';
     let isSpot = false;
     if (totvsRow && Number.isFinite(totvsRow.valorUnit) && Number.isFinite(valUnitGtplan) && valUnitGtplan > 0) {
-      const valorMaxPermitido = valUnitGtplan * 1.03;
+      const valorMaxPermitido = valUnitGtplan * (1 + P.toleranciaValorPct / 100);
       if (totvsRow.valorUnit > valorMaxPermitido) {
         const valorAjustado = totvsRow.valorUnit * totvsRow.qntdEmbalagem;
-        obsValor = `${todayShort}: Ajustar valor para R$ ${formatMoney(valorAjustado, 4)}`;
+        obsValor = texto('txtValor', { valor: formatMoney(valorAjustado, 4) });
       }
     } else if (!totvsRow && codCBS) {
       const precoSpotRaw = totvsIdx?.semContratoByCbs?.get(codCBS);
@@ -1021,7 +1097,7 @@ export function processFollowUpBatch(csvRows, context) {
         isSpot = true;
         let valorSpot = Math.round(precoSpotRaw * 100) / 100;
         if (valorSpot < 1) valorSpot += 0.005;
-        obsValor = `${todayShort}: Item fora de contrato, ajustar valor para R$ ${formatMoney(valorSpot, 2)}`;
+        obsValor = texto('txtSpot', { valor: formatMoney(valorSpot, 2) });
       }
     }
 
@@ -1031,25 +1107,17 @@ export function processFollowUpBatch(csvRows, context) {
       ? totvsRow.saldoDisp >= (qtdPendente / (totvsRow.qntdEmbalagem || 1))
       : false;
     const saldoIndisponivel = totvsRow
-      ? !temSaldo && (totvsRow.bloqEstoque === '02' || totvsRow.bloqEstoque === '03')
+      ? !temSaldo && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque)
       : false;
-    const descEndsBoCa = totvsRow
-      ? /\((BO|CA)\)$/i.test(totvsRow.descrProdut.trim())
-      : false;
+    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
+    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
 
-    const obsLower = obsAntiga.toLowerCase();
     const obsNorm = normalizeText(obsAntiga);
 
-    const descontinuado = obsLower.includes('descontinuado');
-    const foiCancelado =
-      !temPedidoOuNota &&
-      (obsNorm.includes('fora de contrato') ||
-        obsNorm.includes('portfolio') ||
-        obsNorm.includes('fora de sp') ||
-        obsNorm.includes('formalizacao') ||
-        obsNorm.includes('cancelado'));
-    const naoRecebido = !temPedidoOuNota && obsNorm.includes('migrou');
-    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || obsNorm.includes('fornecedor');
+    const descontinuado = contemAlguma(obsNorm, P.palavrasDescontinuado);
+    const foiCancelado = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasCancelado);
+    const naoRecebido = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasNaoRecebido);
+    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
 
     // no_prazo & foi_entregue
     let noPrazo = false;
@@ -1060,7 +1128,7 @@ export function processFollowUpBatch(csvRows, context) {
 
     let foiEntregue = false;
     if (numNfNum > 0 && dtNfDate) {
-      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, holidaySet), 3);
+      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, holidaySet), P.diasEntregaPresumida);
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
@@ -1076,80 +1144,102 @@ export function processFollowUpBatch(csvRows, context) {
     } else if (foiCancelado) {
       slug = 'desc_cancelado';
       generatedObs = obsAntiga;
+    } else if (foraPortfolio && !temPedidoOuNota) {
+      slug = 'desc_cancelado';
+      generatedObs = texto('txtForaPortfolio');
     } else if (naoRecebido) {
       slug = 'desc_nao_recebido';
-      generatedObs = `${todayShort}: Pedido nao migrou no ARIBA`;
+      generatedObs = texto('txtNaoRecebido');
     } else if (isResiduo && numNfNum === 0) {
       // TOTVS eliminou o saldo: o item não vai ser entregue
       slug = 'desc_cancelado';
       generatedObs = /cancel|elimin|fora de contrato|portfolio/.test(obsNorm)
         ? obsAntiga
-        : `${todayShort}: Item nao sera atendido (saldo eliminado), favor cancelar a OC`;
+        : texto('txtSaldoEliminado');
     } else if (obsCaixaria) {
       slug = 'desc_embalagem';
       generatedObs = obsValor ? `${obsCaixaria} e ${obsValor}` : obsCaixaria;
-    } else if (obsValor.includes('valor')) {
+    } else if (obsValor) {
       slug = 'desc_valor';
       generatedObs = obsValor;
     } else if (carrierCat === 'recusa') {
       slug = 'desc_recusa';
-      generatedObs = `${todayShort}: Entrega recusada no recebimento${em(rastreio.ultimaOcorrencia || rastreio.entregueEm)}, NF ${nfRef}`;
+      generatedObs = texto('txtRecusa', { em_data: em(rastreio.ultimaOcorrencia || rastreio.entregueEm), nf: nfRef });
     } else if (carrierCat === 'devolucao') {
       slug = 'desc_recusa';
-      generatedObs = `${todayShort}: NF ${nfRef} em devolucao pela transportadora`;
+      generatedObs = texto('txtDevolucao', { nf: nfRef });
     } else if (isParcial && numNfNum > 0) {
       slug = 'desc_entrega_parcial';
       const transito = carrierCat === 'em_transito' && rastreio.previsao
         ? `, em transito com previsao para ${formatShortBRDate(carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao)}`
         : '';
       const head = delivered
-        ? `Entrega parcial${em(deliveredAt)}, sob NF ${nfRef}`
-        : `Faturamento parcial sob NF ${nfRef}${transito}`;
-      generatedObs = `${todayShort}: ${head}. ${saldoParcialText(situacaoNorm, totvsRow.rupturaRaw, today)}`;
+        ? preencher(P.txtParcialEntregue, { em_data: em(deliveredAt), nf: nfRef })
+        : preencher(P.txtParcialFaturado, { nf: nfRef, transito });
+      generatedObs = `${todayShort}: ${head}. ${saldoParcialText(situacaoNorm, totvsRow.rupturaRaw, today, P)}`;
     } else if (delivered) {
       slug = 'desc_entregue';
       generatedObs = carrierCat === 'ressalva'
-        ? `${todayShort}: Entregue com ressalva${em(deliveredAt)}, sob NF ${nfRef}`
-        : `${todayShort}: Entregue${em(deliveredAt)}, sob NF ${nfRef}`;
+        ? texto('txtRessalva', { em_data: em(deliveredAt), nf: nfRef })
+        : texto('txtEntregue', { em_data: em(deliveredAt), nf: nfRef });
     } else if (faltaIndustria) {
       slug = 'desc_falta';
       generatedObs = obsNorm.includes('falta')
         ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today);
+        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
     } else if (saldoIndisponivel) {
       slug = 'desc_indisponivel';
       generatedObs = obsNorm.includes('falta')
         ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today);
+        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
     } else if (carrierLate) {
       slug = 'desc_transportadora';
-      generatedObs = `${todayShort}: Em transito com atraso na transportadora, entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtAtrasoTransp', { previsao: novaPrevShort, nf: nfRef });
     } else if (numNfNum > 0 && foiEntregue && carrierCat === 'sem_info') {
-      // Sem rastreio confiável: entrega presumida pelo prazo (SLA + 3 dias)
+      // Sem rastreio confiável: entrega presumida pelo prazo (SLA + diasEntregaPresumida)
       slug = 'desc_entregue';
-      generatedObs = `${todayShort}: Entregue, sob NF ${numNfOut}`;
+      generatedObs = texto('txtEntregue', { em_data: '', nf: nfRef });
     } else if (numNfNum > 0 && !noPrazo) {
       slug = 'desc_fora_lt';
       generatedObs = shortForaLtObs
-        ? `${todayShort}: Entrega prevista para ${novaPrevShort}`
-        : `${todayShort}: OC fora do leadtime, entrega prevista para ${novaPrevShort}`;
-    } else if (numNfNum === 0 && dtOrig && diffCalendarDays(dtOrig, today) > 12) {
+        ? texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef })
+        : texto('txtForaLeadtime', { previsao: novaPrevShort, nf: nfRef });
+    } else if (numNfNum === 0 && dtOrig && diffCalendarDays(dtOrig, today) > P.diasNaData) {
       slug = 'desc_na_data';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
     } else if (numNfNum > 0) {
       slug = 'desc_faturado';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
     } else if (temPedidoOuNota) {
       slug = 'desc_faturamento';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
+    }
+
+    // 6b. Regras personalizadas: a primeira que bater define o motivo e a primeira que bater define a observação
+    linha.situacao = slug;
+    linha.nova_prev = novaPrevDate;
+    const batem = regrasAtivas.filter((r) => (r.acoes.motivo || r.acoes.observacao) && r.bate(linha));
+    const regraMotivo = batem.find((r) => r.acoes.motivo);
+    const regraObs = batem.find((r) => r.acoes.observacao);
+    if (regraMotivo) {
+      usarRegra(regraMotivo, 'motivo');
+      if (regraMotivo.acoes.motivo.tipo === 'situacao') slug = regraMotivo.acoes.motivo.valor;
+    }
+    if (regraObs) {
+      usarRegra(regraObs, 'observacao');
+      generatedObs = textoDaRegra(
+        regraObs.acoes.observacao,
+        { previsao: novaPrevShort, nf: nfRef, pedido: totvsRow?.pedido || '', cbs: codCBS, item: raw['Desc. Item'], oc: raw['Núm. OC'], cliente: raw['Cliente'], cidade: linha.cidade },
+        today
+      );
     }
 
     // 7. Regra Anti-Repetição (mantém data original se o texto pós-data não mudou)
     let finalObs = generatedObs;
     let unchanged = false;
 
-    if (!slug) {
-      // Sem decisão automática: preserva observação existente
+    if (!generatedObs) {
+      // Sem texto novo: preserva observação existente
       finalObs = obsAntiga;
       if (motivoAntigoRaw && obsAntiga) unchanged = true;
     } else if (obsAntiga) {
@@ -1166,11 +1256,21 @@ export function processFollowUpBatch(csvRows, context) {
       ? motiveResolver.resolve(codCliente, slug)
       : { codigo: '', desc: '', confidence: 'missing', candidates: [] };
 
+    // Motivo escolhido numa regra. Se o cliente não tem esse motivo, fica em branco para a pessoa escolher.
+    if (regraMotivo?.acoes.motivo.tipo === 'codigo') {
+      const m = motiveResolver.findByCodeOrDesc(codCliente, regraMotivo.acoes.motivo.valor);
+      resolvedMotive = { codigo: m?.codigo || '', desc: m?.desc || '', confidence: m ? 'confirmed' : 'missing', candidates: [] };
+    }
+
     // Se já veio motivo no CSV e não houve alteração ou não achamos slug automático, preserva motivo existente
     let finalMotivo = resolvedMotive.codigo;
     let motiveConfidence = resolvedMotive.confidence;
 
-    if (!slug && motivoAntigoRaw) {
+    if (regraMotivo) {
+      // A regra manda no motivo; só é "sem alteração" se o do portal já for o mesmo
+      const atual = motivoAntigoRaw && motiveResolver.findByCodeOrDesc(codCliente, motivoAntigoRaw);
+      unchanged = unchanged && Boolean(atual) && atual.codigo === finalMotivo;
+    } else if (!slug && motivoAntigoRaw) {
       const existing = motiveResolver.findByCodeOrDesc(codCliente, motivoAntigoRaw);
       finalMotivo = existing ? existing.codigo : motivoAntigoRaw;
       motiveConfidence = existing ? 'confirmed' : 'manual';
@@ -1220,6 +1320,8 @@ export function processFollowUpBatch(csvRows, context) {
         multiplicador,
         hasDePara,
         hasTotvs,
+        foraPortfolio,
+        regras: [...regrasUsadas.values()], // regras personalizadas que mudaram esta linha
         totvsPedido: totvsRow?.pedido || '',
         totvsKey: totvsRow ? `${totvsRow.produto}|${matchedOc}` : '',
         candidateCbs,

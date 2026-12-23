@@ -8,7 +8,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Cruzamento multi-cliente:**
   - De-Para de itens em cascata (`customDePara` por cliente → `todasBases` → fallback de CBS de 6 dígitos).
   - Busca de OC no TOTVS priorizando `Núm. OC` → `Cód. OC Externo` (ignorando `0`/vazio) → tokens numéricos em `Msg. Nota`.
-  - Validação de caixaria (múltiplo), divergência de valor (`> 3%`), itens Spot (`SemContrato`), ajuste de remessa e cálculo de dias úteis com feriados e exceções configuráveis por cliente/estabelecimento.
+  - Validação de caixaria (múltiplo), divergência de valor (tolerância configurável, 3% de fábrica), itens Spot (`SemContrato`), ajuste de remessa e cálculo de dias úteis com feriados e exceções configuráveis por cliente/estabelecimento.
 - **Triagem visual e edição não-rígida:**
   - Cards de filtro (`Total`, `Prontas / Alteradas`, `Sem Motivo`, `Sem De-Para`, `Divergências`, `Motivos p/ Revisar`, `Sem Alteração`).
   - Campo **Observação** totalmente editável (texto livre + inserção rápida de `dd/mm:` + popover de Frases Padrão). Em linhas **sem motivo**, o campo sugere as frases enquanto se digita e a escolha já define o motivo.
@@ -21,7 +21,28 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Modo offline (arquivo único):** abra `dist/gtplan-followup.html` diretamente no navegador.
 - **Servidor local:** execute `start.bat` (ou `node server.mjs`) e acesse `http://127.0.0.1:4173/`.
 - **Gerar bundle após alterações em `src/`:** `node build.mjs`
-- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs`
+- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs tests/regras.test.mjs`
+
+## Regras personalizadas
+
+Em *Configurações → Regras personalizadas*: **se** um ou mais campos baterem (GTplan, TOTVS ou situação calculada), **então** usar
+um motivo, uma observação e/ou um prazo. As regras entram depois do cálculo automático. Para cada coisa (motivo, observação, prazo)
+vale a primeira regra da lista que bater. Antes de salvar, a tela mostra quantas linhas carregadas mudam, com exemplos. Linhas
+editadas à mão não mudam. Motivo que o cliente não tem fica em branco, para a pessoa escolher.
+
+## Dados que antes eram fixos
+
+- **Parâmetros do cálculo:** tolerância de valor, dias de cada regra, palavras procuradas na observação e textos gerados.
+- **Prazos e feriados:** exceções pelo nome do estabelecimento (ex.: Santa Helena +2 dias, Santa Joana texto curto).
+- **Consultar e editar bases:** itens, motivos, hospitais, mapa de motivos e frases. As edições ficam separadas da base original:
+  importar uma base nova não as apaga, e dá para voltar ao original.
+
+Fica salvo só o que foi mudado em relação ao padrão, e vai para a nuvem da equipe junto com o resto.
+
+## Item fora do portfólio (999999)
+
+Item vinculado a `999999` aparece como **Fora do portfólio** e responde "Item nao faz parte do portfolio". Não é definitivo: se o
+TOTVS faturar o item com outro código, ou se alguém vincular um CBS de verdade depois, esse código passa a valer.
 
 ## Prazo de entrega (dias úteis)
 

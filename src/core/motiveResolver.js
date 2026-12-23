@@ -121,7 +121,8 @@ export const DEFAULT_SLUG_MAP = [
   { slug: 'desc_transportadora', desc: 'Fornecedor: Problemas com Transportadora (Informar o Prazo)' }
 ];
 
-const KEYWORD_RULES = {
+/** Palavras procuradas no nome do motivo do cliente, com peso, para sugerir o motivo de cada situação. */
+export const DEFAULT_PALAVRAS_MOTIVO = {
   desc_entrega_parcial: [
     ['entrega parcial', 10],
     ['faturamento parcial', 10],
@@ -257,44 +258,36 @@ const KEYWORD_RULES = {
   ]
 };
 
+/** Palavras que, na observação, indicam a situação. A ordem importa: vale a primeira que aparecer. */
+export const DEFAULT_PALAVRAS_TEXTO = {
+  desc_descontinuado: ['descontinuado'],
+  desc_entrega_parcial: ['entrega parcial', 'faturamento parcial'],
+  desc_recusa: ['entrega recusada', 'recusada no recebimento', 'devolucao'],
+  desc_transportadora: ['atraso na transportadora'],
+  desc_cancelado: ['fora de contrato', 'portfolio', 'portifolio', 'fora de sp', 'formalizacao', 'cancelado', 'recusado'],
+  desc_nao_recebido: ['migrou', 'nao recebido', 'nao localizado'],
+  desc_embalagem: ['multiplo', 'caixaria', 'ajustar quantidade'],
+  desc_valor: ['ajustar valor', 'valor correto'],
+  desc_falta: ['em falta', 'sem previsao', 'normalizacao'],
+  desc_entregue: ['entregue'],
+  desc_fora_lt: ['fora do leadtime', 'fora do lt'],
+  desc_faturamento: ['entrega prevista']
+};
+
+/** true se o texto (já normalizado) contém alguma das palavras. */
+export const contemAlguma = (norm, palavras = []) =>
+  palavras.some((p) => {
+    const n = normalizeText(p);
+    return n && norm.includes(n);
+  });
+
 /**
  * Detecta intenção/slug provável a partir de uma frase de observação (ex: digitada ou escolhida no combobox).
  */
-export function inferSlugFromObservationText(text) {
+export function inferSlugFromObservationText(text, palavras = DEFAULT_PALAVRAS_TEXTO) {
   const norm = normalizeText(text);
   if (!norm) return null;
-  if (norm.includes('descontinuado')) return 'desc_descontinuado';
-  if (norm.includes('entrega parcial') || norm.includes('faturamento parcial')) return 'desc_entrega_parcial';
-  if (norm.includes('entrega recusada') || norm.includes('recusada no recebimento') || norm.includes('devolucao')) {
-    return 'desc_recusa';
-  }
-  if (norm.includes('atraso na transportadora')) return 'desc_transportadora';
-  if (
-    norm.includes('fora de contrato') ||
-    norm.includes('portfolio') ||
-    norm.includes('fora de sp') ||
-    norm.includes('formalizacao') ||
-    norm.includes('cancelado') ||
-    norm.includes('recusado')
-  ) {
-    return 'desc_cancelado';
-  }
-  if (norm.includes('migrou') || norm.includes('nao recebido') || norm.includes('nao localizado')) {
-    return 'desc_nao_recebido';
-  }
-  if (norm.includes('multiplo') || norm.includes('caixaria') || norm.includes('ajustar quantidade')) {
-    return 'desc_embalagem';
-  }
-  if (norm.includes('ajustar valor') || norm.includes('valor correto')) {
-    return 'desc_valor';
-  }
-  if (norm.includes('em falta') || norm.includes('sem previsao') || norm.includes('normalizacao')) {
-    return 'desc_falta';
-  }
-  if (norm.includes('entregue')) return 'desc_entregue';
-  if (norm.includes('fora do leadtime') || norm.includes('fora do lt')) return 'desc_fora_lt';
-  if (norm.includes('entrega prevista')) return 'desc_faturamento';
-  return null;
+  return Object.keys(palavras).find((slug) => contemAlguma(norm, palavras[slug])) || null;
 }
 
 export class MotiveResolver {
@@ -302,9 +295,12 @@ export class MotiveResolver {
    * @param {Object} params
    * @param {Array<{codCliente:string, cliente:string, codigo:string, desc:string}>} params.motivos
    * @param {Array<{desc:string, slug:string}>} params.motiveSlugMap
+   * @param {Array<{desc:string, slug:string}>} [params.mapaPadrao] complemento de fábrica; o app passa [] porque já o inclui no mapa editável
    * @param {Object<string, Object<string, string>>} params.overrides  // { [codCliente]: { [slug]: codigo } }
    */
-  constructor({ motivos = [], motiveSlugMap = [], overrides = {} } = {}) {
+  constructor({ motivos = [], motiveSlugMap = [], mapaPadrao = DEFAULT_SLUG_MAP, overrides = {}, parametros = {} } = {}) {
+    this.palavrasMotivo = parametros.palavrasMotivo || DEFAULT_PALAVRAS_MOTIVO;
+    this.palavrasTexto = parametros.palavrasTexto || DEFAULT_PALAVRAS_TEXTO;
     this.byClient = new Map();
     this.byClientCode = new Map();
     this.clientNames = new Map();
@@ -312,7 +308,7 @@ export class MotiveResolver {
 
     // Mapa normalizado desc -> Set<slug> vindo da aba Parametros
     this.exactDescToSlugs = new Map();
-    for (const item of [...DEFAULT_SLUG_MAP, ...(motiveSlugMap || [])]) {
+    for (const item of [...mapaPadrao, ...(motiveSlugMap || [])]) {
       const n = normalizeText(item.desc);
       if (!n || !item.slug) continue;
       if (!this.exactDescToSlugs.has(n)) this.exactDescToSlugs.set(n, new Set());
@@ -342,6 +338,11 @@ export class MotiveResolver {
         this.byClientCode.get(cli).set(entry.normDesc, entry);
       }
     }
+  }
+
+  /** Situação indicada pelo texto da observação, com as palavras configuradas pela equipe. */
+  inferSlug(text) {
+    return inferSlugFromObservationText(text, this.palavrasTexto);
   }
 
   getClientMotives(codCliente) {
@@ -425,12 +426,12 @@ export class MotiveResolver {
     }
 
     // 3. Sugestão semântica por palavras-chave
-    const rules = KEYWORD_RULES[slug] || [];
+    const rules = this.palavrasMotivo[slug] || [];
     const scored = [];
     for (const m of clientMotives) {
       let score = 0;
       for (const [kw, weight] of rules) {
-        if (m.normDesc.includes(kw)) {
+        if (m.normDesc.includes(normalizeText(kw))) {
           score = Math.max(score, weight);
         }
       }

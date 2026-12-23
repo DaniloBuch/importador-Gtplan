@@ -2465,6 +2465,72 @@ tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: no
   max-height: 240px;
 }
 
+/* Item fora do portfólio (coluna CBS) */
+.cbs-fora {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  color: var(--text-muted);
+}
+
+/* Regras personalizadas */
+.regras-tab { display: flex; flex-direction: column; gap: 14px; }
+.regras-topo { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
+.regras-topo .btn { flex: none; }
+.regras-vazio { padding: 28px 16px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; }
+.regras-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-soft); border-radius: 8px; }
+.regra-item { display: flex; gap: 12px; align-items: center; padding: 10px 12px; }
+.regra-item + .regra-item { border-top: 1px solid var(--border-soft); }
+.regra-item.is-off .regra-corpo { opacity: 0.6; }
+.regra-ordem { display: flex; flex-direction: column; align-items: center; flex: none; }
+.regra-corpo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.regra-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; flex: none; }
+.regra-liga { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; cursor: pointer; }
+.regra-bloco { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-soft); border-radius: 8px; }
+.regra-bloco-titulo { display: flex; gap: 8px; align-items: center; }
+.regra-cond { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(120px, 0.8fr) minmax(160px, 1.6fr) auto; gap: 8px; }
+.regra-acao { display: grid; grid-template-columns: 120px minmax(180px, 280px) minmax(0, 1fr); gap: 8px; align-items: center; }
+.regra-acao > label { font-size: 12.5px; font-weight: 600; }
+.regra-obs { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 4px; }
+.regra-vars { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.regra-dias { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; }
+.regra-dias input { width: 80px; }
+.regras-tab select,
+.regras-tab .regra-bloco input {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+}
+.regra-previa { background: var(--surface-alt); }
+.regra-exemplos { max-height: 260px; overflow: auto; }
+.regra-exemplos .antes { text-decoration: line-through; }
+.regra-rodape { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Parâmetros do cálculo */
+.param-tab { display: flex; flex-direction: column; gap: 18px; }
+.param-tab h3 { margin: 0 0 6px; font-size: 13.5px; }
+.param-tab summary { font-weight: 600; cursor: pointer; }
+.param-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 16px; margin-top: 8px; }
+.param-tab > .regra-rodape { position: sticky; bottom: -20px; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--border-soft); }
+
+/* Consultar e editar bases */
+.bases-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bases-barra-acoes { display: flex; gap: 6px; margin-left: auto; }
+
+@media (max-width: 720px) {
+  .regra-item, .regras-topo { flex-direction: column; align-items: stretch; }
+  .regra-ordem { flex-direction: row; }
+  .regra-cond, .regra-acao { grid-template-columns: 1fr; }
+  .regra-obs { grid-column: 1; }
+}
+
 </style>
   <style>
 /*
@@ -2779,10 +2845,12 @@ tr.row-hidden td.row-actions, tr.row-hidden td:first-child { text-decoration: no
       </div>
       <div class="modal-tabs" id="admin-tabs" role="tablist">
         <button type="button" class="tab-btn active" data-tab="motives" role="tab">Motivos por cliente</button>
+        <button type="button" class="tab-btn" data-tab="regras" role="tab">Regras personalizadas</button>
         <button type="button" class="tab-btn" data-tab="rules" role="tab">Prazos e feriados</button>
+        <button type="button" class="tab-btn" data-tab="parametros" role="tab">Parâmetros do cálculo</button>
         <button type="button" class="tab-btn" data-tab="depara" role="tab">Vínculos de itens e frases</button>
         <button type="button" class="tab-btn" data-tab="bases" role="tab">Atualizar bases e backup</button>
-        <button type="button" class="tab-btn" data-tab="explorer" role="tab">Consultar bases</button>
+        <button type="button" class="tab-btn" data-tab="explorer" role="tab">Consultar e editar bases</button>
         <button type="button" class="tab-btn" data-tab="cloud" role="tab">Nuvem (equipe)</button>
       </div>
       <div class="modal-body" id="admin-body"></div>
@@ -3604,7 +3672,7 @@ function attachHyperlinks(rows, sheetXml, relsXml) {
   { slug: 'desc_transportadora', desc: 'Fornecedor: Problemas com Transportadora (Informar o Prazo)' }
 ];
 
-const KEYWORD_RULES = {
+/** Palavras procuradas no nome do motivo do cliente, com peso, para sugerir o motivo de cada situação. */const DEFAULT_PALAVRAS_MOTIVO = {
   desc_entrega_parcial: [
     ['entrega parcial', 10],
     ['faturamento parcial', 10],
@@ -3740,51 +3808,44 @@ const KEYWORD_RULES = {
   ]
 };
 
+/** Palavras que, na observação, indicam a situação. A ordem importa: vale a primeira que aparecer. */const DEFAULT_PALAVRAS_TEXTO = {
+  desc_descontinuado: ['descontinuado'],
+  desc_entrega_parcial: ['entrega parcial', 'faturamento parcial'],
+  desc_recusa: ['entrega recusada', 'recusada no recebimento', 'devolucao'],
+  desc_transportadora: ['atraso na transportadora'],
+  desc_cancelado: ['fora de contrato', 'portfolio', 'portifolio', 'fora de sp', 'formalizacao', 'cancelado', 'recusado'],
+  desc_nao_recebido: ['migrou', 'nao recebido', 'nao localizado'],
+  desc_embalagem: ['multiplo', 'caixaria', 'ajustar quantidade'],
+  desc_valor: ['ajustar valor', 'valor correto'],
+  desc_falta: ['em falta', 'sem previsao', 'normalizacao'],
+  desc_entregue: ['entregue'],
+  desc_fora_lt: ['fora do leadtime', 'fora do lt'],
+  desc_faturamento: ['entrega prevista']
+};
+
+/** true se o texto (já normalizado) contém alguma das palavras. */const contemAlguma = (norm, palavras = []) =>
+  palavras.some((p) => {
+    const n = normalizeText(p);
+    return n && norm.includes(n);
+  });
+
 /**
  * Detecta intenção/slug provável a partir de uma frase de observação (ex: digitada ou escolhida no combobox).
- */function inferSlugFromObservationText(text) {
+ */function inferSlugFromObservationText(text, palavras = DEFAULT_PALAVRAS_TEXTO) {
   const norm = normalizeText(text);
   if (!norm) return null;
-  if (norm.includes('descontinuado')) return 'desc_descontinuado';
-  if (norm.includes('entrega parcial') || norm.includes('faturamento parcial')) return 'desc_entrega_parcial';
-  if (norm.includes('entrega recusada') || norm.includes('recusada no recebimento') || norm.includes('devolucao')) {
-    return 'desc_recusa';
-  }
-  if (norm.includes('atraso na transportadora')) return 'desc_transportadora';
-  if (
-    norm.includes('fora de contrato') ||
-    norm.includes('portfolio') ||
-    norm.includes('fora de sp') ||
-    norm.includes('formalizacao') ||
-    norm.includes('cancelado') ||
-    norm.includes('recusado')
-  ) {
-    return 'desc_cancelado';
-  }
-  if (norm.includes('migrou') || norm.includes('nao recebido') || norm.includes('nao localizado')) {
-    return 'desc_nao_recebido';
-  }
-  if (norm.includes('multiplo') || norm.includes('caixaria') || norm.includes('ajustar quantidade')) {
-    return 'desc_embalagem';
-  }
-  if (norm.includes('ajustar valor') || norm.includes('valor correto')) {
-    return 'desc_valor';
-  }
-  if (norm.includes('em falta') || norm.includes('sem previsao') || norm.includes('normalizacao')) {
-    return 'desc_falta';
-  }
-  if (norm.includes('entregue')) return 'desc_entregue';
-  if (norm.includes('fora do leadtime') || norm.includes('fora do lt')) return 'desc_fora_lt';
-  if (norm.includes('entrega prevista')) return 'desc_faturamento';
-  return null;
+  return Object.keys(palavras).find((slug) => contemAlguma(norm, palavras[slug])) || null;
 }class MotiveResolver {
   /**
    * @param {Object} params
    * @param {Array<{codCliente:string, cliente:string, codigo:string, desc:string}>} params.motivos
    * @param {Array<{desc:string, slug:string}>} params.motiveSlugMap
+   * @param {Array<{desc:string, slug:string}>} [params.mapaPadrao] complemento de fábrica; o app passa [] porque já o inclui no mapa editável
    * @param {Object<string, Object<string, string>>} params.overrides  // { [codCliente]: { [slug]: codigo } }
    */
-  constructor({ motivos = [], motiveSlugMap = [], overrides = {} } = {}) {
+  constructor({ motivos = [], motiveSlugMap = [], mapaPadrao = DEFAULT_SLUG_MAP, overrides = {}, parametros = {} } = {}) {
+    this.palavrasMotivo = parametros.palavrasMotivo || DEFAULT_PALAVRAS_MOTIVO;
+    this.palavrasTexto = parametros.palavrasTexto || DEFAULT_PALAVRAS_TEXTO;
     this.byClient = new Map();
     this.byClientCode = new Map();
     this.clientNames = new Map();
@@ -3792,7 +3853,7 @@ const KEYWORD_RULES = {
 
     // Mapa normalizado desc -> Set<slug> vindo da aba Parametros
     this.exactDescToSlugs = new Map();
-    for (const item of [...DEFAULT_SLUG_MAP, ...(motiveSlugMap || [])]) {
+    for (const item of [...mapaPadrao, ...(motiveSlugMap || [])]) {
       const n = normalizeText(item.desc);
       if (!n || !item.slug) continue;
       if (!this.exactDescToSlugs.has(n)) this.exactDescToSlugs.set(n, new Set());
@@ -3822,6 +3883,11 @@ const KEYWORD_RULES = {
         this.byClientCode.get(cli).set(entry.normDesc, entry);
       }
     }
+  }
+
+  /** Situação indicada pelo texto da observação, com as palavras configuradas pela equipe. */
+  inferSlug(text) {
+    return inferSlugFromObservationText(text, this.palavrasTexto);
   }
 
   getClientMotives(codCliente) {
@@ -3905,12 +3971,12 @@ const KEYWORD_RULES = {
     }
 
     // 3. Sugestão semântica por palavras-chave
-    const rules = KEYWORD_RULES[slug] || [];
+    const rules = this.palavrasMotivo[slug] || [];
     const scored = [];
     for (const m of clientMotives) {
       let score = 0;
       for (const [kw, weight] of rules) {
-        if (m.normDesc.includes(kw)) {
+        if (m.normDesc.includes(normalizeText(kw))) {
           score = Math.max(score, weight);
         }
       }
@@ -4151,17 +4217,386 @@ function parsePrazosSheets(sheetsRaw = {}) {
 return { DEFAULT_PRAZOS_UF, UFS, parseDias, parseDiasFaturar, parsePrazosSheets, resolvePrazoUf };
 })();
 
+// === src/core/baseEdits.js ===
+const { CHAVE_BASE, excluirDaBase, listarBase, restaurarNaBase, salvarNaBase } = (() => {
+/**
+ * baseEdits.js
+ * Edições da equipe sobre as bases que vêm com o app (hospitais, motivos, mapa de motivos).
+ * Ficam guardadas separadas da base: importar uma base nova não apaga o que foi editado, e
+ * só as edições (poucas) vão para a nuvem.
+ *
+ * config.baseEdits = { [base]: { set: { [chaveOriginal]: registro }, del: [chave], add: [registro com id] } }
+ */
+
+const zeros = (v) => String(v ?? '').trim().replace(/^0+(?=.)/, '');
+const CHAVE_BASE = {
+  hospitais: (h) => `${zeros(h.codCliente)}|${zeros(h.loja)}|${normalizeText(h.estab)}`,
+  motivos: (m) => `${String(m.codCliente ?? '').trim()}|${String(m.codigo ?? '').trim()}`,
+  motiveSlugMap: (m) => `${m.slug}|${normalizeText(m.desc)}`
+};
+
+/**
+ * Base com as edições aplicadas.
+ * @returns {Array<object & {_key:string, _origem:'original'|'editado'|'novo'|'excluido'}>}
+ */
+function listarBase(nome, base = [], edits = {}, { comExcluidos = false } = {}) {
+  const e = edits?.[nome] || {};
+  const set = e.set || {};
+  const del = new Set(e.del || []);
+  const vistos = new Set();
+  const out = [];
+  for (const rec of base) {
+    const k = CHAVE_BASE[nome](rec);
+    if (vistos.has(k)) continue; // repetido na planilha
+    vistos.add(k);
+    if (del.has(k)) {
+      if (comExcluidos) out.push({ ...rec, _key: k, _origem: 'excluido' });
+    } else if (set[k]) out.push({ ...rec, ...set[k], _key: k, _origem: 'editado' });
+    else out.push({ ...rec, _key: k, _origem: 'original' });
+  }
+  // Editado aqui e que saiu da planilha numa importação: continua valendo
+  for (const [k, rec] of Object.entries(set)) {
+    if (!vistos.has(k) && !del.has(k)) out.push({ ...rec, _key: k, _origem: 'editado' });
+  }
+  for (const rec of e.add || []) out.push({ ...rec, _key: `novo:${rec.id}`, _origem: 'novo' });
+  return out;
+}
+
+function comBase(edits, nome, fn) {
+  const atual = edits?.[nome] || {};
+  const b = { set: { ...atual.set }, del: [...(atual.del || [])], add: [...(atual.add || [])] };
+  fn(b);
+  return { ...edits, [nome]: b };
+}
+
+/** Grava um registro editado (ou novo, sem `key`). Não altera o objeto recebido. */
+function salvarNaBase(edits, nome, key, rec, novoId) {
+  return comBase(edits, nome, (b) => {
+    if (!key) b.add.push({ ...rec, id: novoId });
+    else if (key.startsWith('novo:')) {
+      const id = key.slice(5);
+      b.add = b.add.map((r) => (r.id === id ? { ...rec, id } : r));
+    } else b.set[key] = rec;
+  });
+}
+function excluirDaBase(edits, nome, key) {
+  return comBase(edits, nome, (b) => {
+    if (key.startsWith('novo:')) b.add = b.add.filter((r) => r.id !== key.slice(5));
+    else if (!b.del.includes(key)) b.del.push(key);
+  });
+}
+
+/** Volta ao registro original da base (desfaz edição ou exclusão). */
+function restaurarNaBase(edits, nome, key) {
+  return comBase(edits, nome, (b) => {
+    delete b.set[key];
+    b.del = b.del.filter((k) => k !== key);
+  });
+}
+
+return { CHAVE_BASE, excluirDaBase, listarBase, restaurarNaBase, salvarNaBase };
+})();
+
+// === src/core/parametros.js ===
+const { DEFAULT_PARAMETROS, PARAM_DEFS, camposInvalidos, getParametros, lerParametro, preencher } = (() => {
+/**
+ * parametros.js
+ * Números, listas e textos que o cálculo automático usa. Antes ficavam escritos no código;
+ * agora têm um padrão aqui e a equipe muda em Configurações → Parâmetros do cálculo.
+ * Em config.parametros fica só o que foi mudado.
+ */
+
+const num = (chave, label, padrao, min, max, ajuda) => ({ grupo: 'numeros', tipo: 'numero', chave, label, padrao, min, max, ajuda });
+const lista = (chave, label, padrao, ajuda) => ({ grupo: 'listas', tipo: 'lista', chave, label, padrao, ajuda });
+const texto = (chave, label, padrao, vars = []) => ({ grupo: 'textos', tipo: 'texto', chave, label, padrao, vars });
+const PARAM_DEFS = [
+  num('toleranciaValorPct', 'Tolerância de valor (%)', 3, 0, 100, 'Acima disso, o valor do TOTVS vira "Ajustar valor".'),
+  num('diasEntregaPresumida', 'Entrega presumida: dias corridos após o prazo', 3, 0, 60, 'NF sem rastreio é dada como entregue depois do prazo mais estes dias.'),
+  num('diasNaData', '"Será entregue na data": dias à frente', 12, 0, 120, 'Sem NF e com entrega original mais distante que isso.'),
+  num('prazoPadrao', 'Prazo sem cadastro nem estado (dias úteis)', 1, 1, 60, 'Usado quando o local não está em Hospitais e o estado não está na tabela de prazos.'),
+  num('diasRastreioParado', 'Rastreio parado: dias após a previsão', 7, 0, 60, 'Depois disso o rastreio é considerado desatualizado.'),
+
+  lista('codigosForaPortfolio', 'Códigos CBS que significam "fora do portfólio"', ['999999'], 'Item vinculado a um destes códigos aparece como fora do portfólio.'),
+  lista('bloqueiosSemEstoque', 'Bloq. Estoque que indica falta de saldo', ['02', '03'], 'Valores da coluna Bloq.Estoque do TOTVS.'),
+  lista('sufixosFalta', 'Marcas de falta no fim da descrição do TOTVS', ['BO', 'CA'], 'Ex.: "LUVA ... (BO)".'),
+  lista('palavrasDescontinuado', 'Observação atual indica descontinuado', ['descontinuado'], 'Mantém a observação que já está no GTplan.'),
+  lista('palavrasCancelado', 'Observação atual indica cancelado (só sem pedido)', ['fora de contrato', 'portfolio', 'portifolio', 'fora de sp', 'formalizacao', 'cancelado'], 'Mantém a observação que já está no GTplan.'),
+  lista('palavrasNaoRecebido', 'Observação atual indica pedido não recebido (só sem pedido)', ['migrou'], ''),
+  lista('palavrasFornecedor', 'Observação atual indica falta no fabricante', ['fornecedor'], ''),
+
+  texto('txtForaPortfolio', 'Item fora do portfólio', 'Item nao faz parte do portfolio'),
+  texto('txtNaoRecebido', 'Pedido não recebido', 'Pedido nao migrou no ARIBA'),
+  texto('txtSaldoEliminado', 'Saldo eliminado no TOTVS', 'Item nao sera atendido (saldo eliminado), favor cancelar a OC'),
+  texto('txtEmbalagem', 'Quantidade fora do múltiplo', 'Ajustar quantidade, item multiplo de {multiplo} unidades', ['multiplo']),
+  texto('txtValor', 'Valor divergente', 'Ajustar valor para R$ {valor}', ['valor']),
+  texto('txtSpot', 'Item fora de contrato (Spot)', 'Item fora de contrato, ajustar valor para R$ {valor}', ['valor']),
+  texto('txtFalta', 'Em falta, sem previsão', 'Item em falta, sem previsao de normalizacao'),
+  texto('txtFaltaPrevisao', 'Em falta, com previsão', 'Item em falta. Previsao de normalizacao para {volta}', ['volta']),
+  texto('txtEntregue', 'Entregue', 'Entregue{em_data}, sob NF {nf}', ['em_data', 'nf']),
+  texto('txtParcialEntregue', 'Entrega parcial', 'Entrega parcial{em_data}, sob NF {nf}', ['em_data', 'nf']),
+  texto('txtParcialFaturado', 'Faturamento parcial', 'Faturamento parcial sob NF {nf}{transito}', ['nf', 'transito']),
+  texto('txtSaldoCancelado', 'Parcial: saldo cancelado', 'Saldo restante cancelado'),
+  texto('txtSaldoFalta', 'Parcial: saldo em falta', 'Saldo restante em falta, sem previsao de normalizacao'),
+  texto('txtSaldoFaltaPrevisao', 'Parcial: saldo em falta, com previsão', 'Saldo restante em falta, previsao de normalizacao para {volta}', ['volta']),
+  texto('txtSaldoSeparacao', 'Parcial: saldo em separação', 'Saldo restante em separacao'),
+  texto('txtSaldoPendente', 'Parcial: saldo pendente', 'Saldo restante pendente'),
+  texto('txtRessalva', 'Entregue com ressalva', 'Entregue com ressalva{em_data}, sob NF {nf}', ['em_data', 'nf']),
+  texto('txtRecusa', 'Entrega recusada', 'Entrega recusada no recebimento{em_data}, NF {nf}', ['em_data', 'nf']),
+  texto('txtDevolucao', 'Em devolução', 'NF {nf} em devolucao pela transportadora', ['nf']),
+  texto('txtAtrasoTransp', 'Atraso na transportadora', 'Em transito com atraso na transportadora, entrega prevista para {previsao}', ['previsao', 'nf']),
+  texto('txtForaLeadtime', 'OC fora do leadtime', 'OC fora do leadtime, entrega prevista para {previsao}', ['previsao', 'nf']),
+  texto('txtPrevisao', 'Entrega prevista', 'Entrega prevista para {previsao}', ['previsao', 'nf'])
+];
+const DEFAULT_PARAMETROS = {
+  ...Object.fromEntries(PARAM_DEFS.map((d) => [d.chave, d.padrao])),
+  // Estabelecimento cujo nome contém o texto: soma dias ao prazo e/ou usa o texto curto fora do leadtime
+  excecoesEstab: [
+    { contem: 'santa helena', extraSla: 2, textoCurto: false },
+    { contem: 'santa joana', extraSla: 0, textoCurto: true }
+  ],
+  palavrasMotivo: DEFAULT_PALAVRAS_MOTIVO,
+  palavrasTexto: DEFAULT_PALAVRAS_TEXTO
+};
+
+/** Padrão + o que a equipe mudou. */
+function getParametros(config) {
+  const p = config?.parametros || {};
+  return {
+    ...DEFAULT_PARAMETROS,
+    ...p,
+    palavrasMotivo: { ...DEFAULT_PALAVRAS_MOTIVO, ...p.palavrasMotivo },
+    palavrasTexto: { ...DEFAULT_PALAVRAS_TEXTO, ...p.palavrasTexto }
+  };
+}
+
+/** Troca {nome} pelos valores; o que não existir em vars fica como está. */
+function preencher(modelo, vars = {}) {
+  return String(modelo ?? '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k])));
+}
+
+/** Campos {x} do texto que não estão na lista permitida. */
+function camposInvalidos(modelo, permitidos) {
+  return [...String(modelo ?? '').matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).filter((k) => !permitidos.includes(k));
+}
+
+/** Lê um campo da tela. @returns {{valor?:any, erro?:string}} */
+function lerParametro(def, bruto) {
+  const s = String(bruto ?? '').trim();
+  if (def.tipo === 'numero') {
+    const n = Number(s.replace(',', '.'));
+    if (!s || !Number.isFinite(n) || n < def.min || n > def.max) return { erro: `${def.label}: use um número de ${def.min} a ${def.max}.` };
+    if (def.chave !== 'toleranciaValorPct' && !Number.isInteger(n)) return { erro: `${def.label}: use um número inteiro.` };
+    return { valor: n };
+  }
+  if (def.tipo === 'lista') {
+    let itens = s.split(/[;,\n]/).map((x) => x.trim()).filter(Boolean);
+    if (def.chave === 'codigosForaPortfolio') {
+      if (itens.some((x) => !/^\d{1,6}$/.test(x))) return { erro: `${def.label}: só números, até 6 dígitos.` };
+      itens = itens.map((x) => x.padStart(6, '0'));
+    }
+    return { valor: [...new Set(itens)] };
+  }
+  if (!s) return { erro: `${def.label}: o texto não pode ficar vazio.` };
+  const ruins = camposInvalidos(s, def.vars);
+  if (ruins.length) return { erro: `${def.label}: não conheço {${ruins[0]}}.${def.vars.length ? ` Use ${def.vars.map((v) => `{${v}}`).join(', ')}.` : ''}` };
+  return { valor: s };
+}
+
+return { DEFAULT_PARAMETROS, PARAM_DEFS, camposInvalidos, getParametros, lerParametro, preencher };
+})();
+
+// === src/core/regrasCustom.js ===
+const { CAMPOS_REGRA, OPERADORES_REGRA, VARS_OBSERVACAO, compilarRegras, descreverRegra, operadoresDoCampo, textoDaRegra, validarRegra } = (() => {
+/**
+ * regrasCustom.js
+ * Regras criadas pela equipe na tela: "se estas condições baterem, usar este motivo / observação / prazo".
+ *
+ * Regra: { id, nome, ativa, combinar: 'todas'|'qualquer',
+ *          condicoes: [{ campo, op, valor }],
+ *          acoes: { motivo: {tipo:'situacao'|'codigo', valor}|null, observacao: string,
+ *                   prazo: {tipo:'fixo'|'somar', dias}|null } }
+ * Vale a ordem da lista: para cada coisa (motivo, observação, prazo) fica a primeira regra que bater.
+ */
+
+
+
+const c = (id, label, grupo, tipo = 'texto', extra = {}) => ({ id, label, grupo, tipo, ...extra });
+const CAMPOS_REGRA = [
+  c('cod_cliente', 'Cód. Cliente', 'GTplan'),
+  c('cliente', 'Nome do cliente', 'GTplan'),
+  c('estab', 'Estabelecimento', 'GTplan'),
+  c('cod_item', 'Cód. Item', 'GTplan'),
+  c('desc_item', 'Desc. Item', 'GTplan'),
+  c('num_oc', 'Núm. OC', 'GTplan'),
+  c('qtd_pendente', 'Qtd. Pendente', 'GTplan', 'numero'),
+  c('val_unit', 'Val. Unit.', 'GTplan', 'numero'),
+  c('dt_oc', 'Dt. OC', 'GTplan', 'data'),
+  c('dt_original', 'Dt. Entrega Original', 'GTplan', 'data'),
+  c('prev_atual', 'Prev. Entrega Atual', 'GTplan', 'data'),
+  c('obs_atual', 'Observação que veio no CSV', 'GTplan'),
+  c('motivo_atual', 'Motivo que veio no CSV', 'GTplan'),
+  c('cbs', 'Código CBS', 'TOTVS'),
+  c('desc_totvs', 'Descrição no TOTVS', 'TOTVS'),
+  c('pedido', 'Pedido TOTVS', 'TOTVS'),
+  c('nf', 'Nota Fiscal', 'TOTVS'),
+  c('uf', 'Estado (UF)', 'TOTVS'),
+  c('cidade', 'Cidade', 'TOTVS'),
+  c('saldo', 'Saldo disponível', 'TOTVS', 'numero'),
+  c('bloqueio', 'Bloq. Estoque', 'TOTVS'),
+  c('valor_totvs', 'Valor no TOTVS', 'TOTVS', 'numero'),
+  c('situacao_totvs', 'Situação do pedido', 'TOTVS'),
+  c('transportadora', 'Transportadora', 'TOTVS'),
+  c('status_transp', 'Status da transportadora', 'TOTVS'),
+  // Só existem depois da decisão automática; por isso não servem para regra que muda o prazo
+  c('situacao', 'Situação calculada pelo app', 'Calculado', 'situacao', { depois: true }),
+  c('nova_prev', 'Nova Prev. Entrega', 'Calculado', 'data', { depois: true })
+];
+const CAMPO = new Map(CAMPOS_REGRA.map((x) => [x.id, x]));
+
+const TODOS = ['texto', 'numero', 'data', 'situacao'];
+const OPERADORES_REGRA = [
+  { id: 'contem', label: 'contém', tipos: ['texto'] },
+  { id: 'nao_contem', label: 'não contém', tipos: ['texto'] },
+  { id: 'igual', label: 'é igual a', tipos: TODOS },
+  { id: 'diferente', label: 'é diferente de', tipos: TODOS },
+  { id: 'comeca', label: 'começa com', tipos: ['texto'] },
+  { id: 'maior', label: 'é maior que', tipos: ['numero', 'data'] },
+  { id: 'menor', label: 'é menor que', tipos: ['numero', 'data'] },
+  { id: 'vazio', label: 'está vazio', tipos: TODOS, semValor: true },
+  { id: 'preenchido', label: 'está preenchido', tipos: TODOS, semValor: true }
+];
+const OPERADOR = new Map(OPERADORES_REGRA.map((x) => [x.id, x]));
+const operadoresDoCampo = (campo) => OPERADORES_REGRA.filter((o) => o.tipos.includes(CAMPO.get(campo)?.tipo));
+
+/** Campos que podem ser usados no texto da observação. */
+const VARS_OBSERVACAO = ['previsao', 'nf', 'pedido', 'cbs', 'item', 'oc', 'cliente', 'cidade'];
+
+function numero(v) {
+  if (typeof v === 'number') return v;
+  let s = String(v ?? '').trim().replace(/^R\$\s*/, '');
+  if (!s) return NaN;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  return Number(s);
+}
+const dataMs = (v) => parseAnyDate(v)?.getTime() ?? NaN;
+const semZeros = (s) => (/^\d+$/.test(s) ? s.replace(/^0+(?=\d)/, '') : s);
+
+/** Texto e situação aceitam vários valores separados por ";" (basta um deles). */
+function valoresDe(cond) {
+  const campo = CAMPO.get(cond.campo);
+  if (campo.tipo === 'numero') return [numero(cond.valor)];
+  if (campo.tipo === 'data') return [dataMs(cond.valor)];
+  if (campo.tipo === 'situacao') return [String(cond.valor ?? '')];
+  return String(cond.valor ?? '').split(';').map(normalizeText).filter(Boolean);
+}
+
+function compilar(cond) {
+  const campo = CAMPO.get(cond.campo);
+  if (!campo || !OPERADOR.has(cond.op)) return () => false;
+  const vs = valoresDe(cond);
+  const ler = {
+    numero,
+    data: dataMs,
+    situacao: (v) => String(v ?? ''),
+    texto: normalizeText
+  }[campo.tipo];
+  const vazio = (x) => x === '' || Number.isNaN(x);
+  const igual = (x) => vs.some((v) => v === x || (campo.tipo === 'texto' && semZeros(v) === semZeros(x)));
+  return (linha) => {
+    const x = ler(linha[cond.campo]);
+    switch (cond.op) {
+      case 'vazio': return vazio(x);
+      case 'preenchido': return !vazio(x);
+      case 'contem': return vs.some((v) => x.includes(v));
+      case 'nao_contem': return !vs.some((v) => x.includes(v));
+      case 'comeca': return vs.some((v) => x.startsWith(v));
+      case 'igual': return igual(x);
+      case 'diferente': return !igual(x);
+      case 'maior': return x > vs[0];
+      case 'menor': return x < vs[0];
+      default: return false;
+    }
+  };
+}
+
+/** Problema da regra em texto para o usuário, ou '' se estiver certa. */
+function validarRegra(r) {
+  if (!String(r?.nome ?? '').trim()) return 'Dê um nome para a regra.';
+  if (!r.condicoes?.length) return 'Inclua pelo menos uma condição.';
+  for (const cond of r.condicoes) {
+    const campo = CAMPO.get(cond.campo);
+    if (!campo) return 'Escolha o campo de cada condição.';
+    if (!operadoresDoCampo(cond.campo).some((o) => o.id === cond.op)) return `"${campo.label}": escolha a comparação.`;
+    if (OPERADOR.get(cond.op).semValor) continue;
+    const vs = valoresDe(cond);
+    if (!vs.length || vs.some((v) => v === '')) return `"${campo.label}": preencha o valor.`;
+    if (vs.some((v) => Number.isNaN(v))) return `"${campo.label}": ${campo.tipo === 'data' ? 'use uma data dd/mm/aaaa' : 'use um número'}.`;
+  }
+  const a = r.acoes || {};
+  if (!a.motivo && !a.observacao && !a.prazo) return 'Escolha o que a regra faz: motivo, observação ou prazo.';
+  if (a.motivo && !String(a.motivo.valor ?? '').trim()) return 'Escolha o motivo.';
+  if (a.motivo?.tipo === 'situacao' && !INTENT_SLUGS.some((s) => s.slug === a.motivo.valor)) return 'Escolha o motivo.';
+  const ruins = camposInvalidos(a.observacao, VARS_OBSERVACAO);
+  if (ruins.length) return `Observação: não conheço {${ruins[0]}}.`;
+  if (a.prazo) {
+    const d = a.prazo.dias;
+    const [min, max] = a.prazo.tipo === 'fixo' ? [1, 90] : [-30, 60];
+    if (!Number.isInteger(d) || d < min || d > max || (a.prazo.tipo !== 'fixo' && d === 0)) {
+      return a.prazo.tipo === 'fixo' ? 'Prazo fixo: use de 1 a 90 dias.' : 'Somar ao prazo: use de -30 a 60 dias, diferente de zero.';
+    }
+    const depois = r.condicoes.map((x) => CAMPO.get(x.campo)).find((x) => x.depois);
+    if (depois) return `"${depois.label}" depende do prazo, então não pode ser condição de uma regra que muda o prazo.`;
+  }
+  return '';
+}
+
+/** Prepara as regras ativas e válidas. */
+function compilarRegras(regras = []) {
+  return (regras || [])
+    .filter((r) => r && r.ativa !== false && !validarRegra(r))
+    .map((r) => {
+      const testes = r.condicoes.map(compilar);
+      return {
+        ...r,
+        bate: (linha) => (r.combinar === 'qualquer' ? testes.some((t) => t(linha)) : testes.every((t) => t(linha)))
+      };
+    });
+}
+
+/** Observação da regra, com "dd/mm:" na frente. */
+function textoDaRegra(modelo, vars, hoje) {
+  const corpo = preencher(modelo, vars).replace(/\s+/g, ' ').trim();
+  return /^\d{2}\/\d{2}\s*:/.test(corpo) ? corpo : `${formatShortBRDate(hoje)}: ${corpo}`;
+}
+
+/** Frase que resume a regra para a lista. */
+function descreverRegra(r) {
+  const situ = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug;
+  const cond = (r.condicoes || []).map((x) => {
+    const campo = CAMPO.get(x.campo);
+    const op = OPERADOR.get(x.op);
+    if (!campo || !op) return '?';
+    if (op.semValor) return `${campo.label} ${op.label}`;
+    const v = campo.tipo === 'situacao' ? situ(x.valor) : String(x.valor).split(';').map((s) => s.trim()).filter(Boolean).join('" ou "');
+    return `${campo.label} ${op.label} "${v}"`;
+  });
+  const a = r.acoes || {};
+  const faz = [];
+  if (a.motivo) faz.push(`motivo ${a.motivo.tipo === 'situacao' ? `de "${situ(a.motivo.valor)}"` : `"${a.motivo.desc || a.motivo.valor}"`}`);
+  if (a.observacao) faz.push(`observação "${a.observacao}"`);
+  if (a.prazo) faz.push(a.prazo.tipo === 'fixo' ? `prazo de ${a.prazo.dias} dia(s) útil(eis)` : `prazo ${a.prazo.dias > 0 ? '+' : ''}${a.prazo.dias} dia(s) útil(eis)`);
+  return { se: cond.join(r.combinar === 'qualquer' ? ' OU ' : ' E '), entao: faz.join(' · ') };
+}
+
+return { CAMPOS_REGRA, OPERADORES_REGRA, VARS_OBSERVACAO, compilarRegras, descreverRegra, operadoresDoCampo, textoDaRegra, validarRegra };
+})();
+
 // === src/core/ruleEngine.js ===
 /**
  * Motor de Regras de Negócio GTplan (Client-Side Pure Engine).
  * Refatora integralmente a lógica dos Botões 1-4 para processamento multi-cliente em memória.
  */
 /** Abas da planilha bimestreamil.xlsx usadas pelo app. */const TOTVS_SHEET_NAMES = ['Dados Simplificados', 'AjusteRemessa', 'SemContrato', 'LojasNoGtplan', 'leadtime', 'Bimestre'];
-
-/**
- * Previsão da transportadora vencida há mais que isso (dias corridos) sem baixa de entrega:
- * o status é tratado como parado/desatualizado (a regra por prazo decide e a linha vai para conferência).
- */const CARRIER_STALE_DAYS = 7;
 
 /**
  * Converte as abas lidas pelo xlsxReader em objetos por cabeçalho.
@@ -4593,7 +5028,7 @@ function modeOf(values) {
   const byCbs = new Map();        // codCBS6 -> item
   const validCbsSet = new Set();
 
-  const registerBase = (entry) => {
+  const registerBase = (entry, manual = false) => {
     const codCBS = pad6(entry.codCBS);
     if (!codCBS) return;
     const item = {
@@ -4604,7 +5039,9 @@ function modeOf(values) {
       descCBS: String(entry.descCBS ?? '').trim(),
       // Múltiplo vem do CÓDIGO CBS (mesmo valor em todos os vínculos); null = usar TOTVS
       mult: multByCbs.get(codCBS)?.mult ?? null,
-      codCliente: entry.codCliente ? String(entry.codCliente).trim() : ''
+      codCliente: entry.codCliente ? String(entry.codCliente).trim() : '',
+      manual,
+      criadoEm: manual ? Date.parse(entry.createdAt) || 0 : 0
     };
     validCbsSet.add(codCBS);
     if (!byCbs.has(codCBS)) byCbs.set(codCBS, item);
@@ -4635,7 +5072,7 @@ function modeOf(values) {
 
   // Os vínculos do usuário entram primeiro: quando o item também está na planilha, vale o do usuário
   // (inclusive o vínculo "para todos os clientes"; o exclusivo de um cliente vem antes de todos)
-  for (const c of customDePara) registerBase(c);
+  for (const c of customDePara) registerBase(c, true);
   for (const b of visibleBase) registerBase(b);
 
   return { byClientItem, byConcat, byCodItem, byDesc, byCbs, validCbsSet, multByCbs };
@@ -4663,8 +5100,8 @@ function modeOf(values) {
   return { byClientLoja, byEstab, customRules };
 }
 
-function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, prazosUF = null, cidadeByLoja = null, clientRules = {} }) {
-  let sla = 1;
+function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeUF, prazosUF = null, cidadeByLoja = null, clientRules = {}, parametros = DEFAULT_PARAMETROS }) {
+  let sla = parametros.prazoPadrao;
   let uf = totvsRow?.estado || '';
   let source = 'default';
   let origem = 'padrão (sem cadastro do cliente nem do estado)';
@@ -4721,11 +5158,14 @@ function resolveSlaAndRule({ codCliente, estab, totvsRow, hospitalIdx, leadtimeU
   let extraSla = 0;
   let shortForaLtObs = false;
 
-  // Defaults herdados (podem ser desligados/alterados pelo usuário em Configurações)
-  const useLegacyExceptions = clientRules?.enableLegacyExceptions !== false;
-  if (useLegacyExceptions) {
-    if (estabNorm.includes('santa helena')) extraSla += 2;
-    if (estabNorm.includes('santa joana')) shortForaLtObs = true;
+  // Exceções pelo nome do estabelecimento (lista editável em Prazos e feriados)
+  if (clientRules?.enableLegacyExceptions !== false) {
+    for (const ex of parametros.excecoesEstab || []) {
+      const trecho = normalizeText(ex.contem);
+      if (!trecho || !estabNorm.includes(trecho)) continue;
+      extraSla += Number(ex.extraSla) || 0;
+      if (ex.textoCurto) shortForaLtObs = true;
+    }
   }
 
   if (ruleClient) {
@@ -4805,7 +5245,26 @@ const STOP_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'und', 'un',
   return Math.min(1, hit / Math.min(total(ta), total(tb)));
 }
 
-function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
+/**
+ * O vínculo com um código "fora do portfólio" (ex.: 999999) não é definitivo: se o item também tem um
+ * CBS de verdade, decide qual dos dois vale agora.
+ *   - código fora do portfólio vindo da planilha: perde para qualquer CBS de verdade
+ *   - vindo da equipe: perde para um CBS que a equipe vinculou depois (ou só para este cliente);
+ *     na mesma data, vale o CBS de verdade
+ */
+function escolherVinculo(primary, vinculos, codigosFora) {
+  if (!primary) return primary;
+  const ehFora = (m) => codigosFora.has(m.codCBS);
+  if (ehFora(primary)) {
+    return vinculos.find((m) => !ehFora(m) && (!primary.manual || (m.manual && m.criadoEm >= primary.criadoEm))) || primary;
+  }
+  if (primary.manual) {
+    return vinculos.find((m) => ehFora(m) && m.manual && m.criadoEm > primary.criadoEm && (m.codCliente || !primary.codCliente)) || primary;
+  }
+  return primary;
+}
+
+function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx, codigosFora }) {
   const codCliente = raw['Cód. Cliente'];
   const codItem = raw['Cód. Item'];
   const descItem = raw['Desc. Item'];
@@ -4830,6 +5289,9 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
     codItemMatches[0] ||
     descMatches[0] ||
     null;
+
+  const vinculos = [...clientScoped, ...concatMatches, ...codItemMatches, ...descMatches];
+  primaryItem = escolherVinculo(primaryItem, vinculos, codigosFora);
 
   // Coleta todos os codCBS candidatos para buscar no TOTVS (espelhando FILTER + VSTACK do scripts.txt)
   const candidateCbs = [];
@@ -4890,9 +5352,10 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
 
   // Se o TOTVS cruzou por um CBS alternativo, ele passa a ser o item principal (caixaria/mult. corretos)
   if (totvsRow?.produto) {
-    const all = [...clientScoped, ...concatMatches, ...codItemMatches, ...descMatches];
-    const matchedItem = all.find((m) => m.codCBS === totvsRow.produto);
+    const matchedItem = vinculos.find((m) => m.codCBS === totvsRow.produto);
     if (matchedItem) primaryItem = matchedItem;
+    // Faturado com um código de verdade: deixa de valer o "fora do portfólio"
+    else if (primaryItem && codigosFora.has(primaryItem.codCBS)) primaryItem = null;
   }
 
   if (!primaryItem && totvsRow?.produto && deParaIdx.validCbsSet.has(totvsRow.produto)) {
@@ -4927,19 +5390,18 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx }) {
     totvsRow,
     matchedOc,
     candidateCbs,
-    ocSuggestions
+    ocSuggestions,
+    foraPortfolio: !totvsRow && codigosFora.has(primaryItem?.codCBS)
   };
 }
 
-function formatRupturaObs(rupturaRaw, today) {
+function formatRupturaObs(rupturaRaw, today, P) {
   const s = String(rupturaRaw ?? '').trim();
-  if (!s) return `${formatShortBRDate(today)}: Item em falta, sem previsao de normalizacao`;
+  if (!s) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
   // Se rupturaRaw for data serial/BR ou texto dd/mmm
   const parsed = parseAnyDate(s);
-  if (parsed && parsed.getTime() >= today.getTime()) {
-    return `${formatShortBRDate(today)}: Item em falta. Previsao de normalizacao para ${formatShortBRDate(parsed)}`;
-  }
-  return `${formatShortBRDate(today)}: Item em falta. Previsao de normalizacao para ${s}`;
+  const volta = parsed && parsed.getTime() >= today.getTime() ? formatShortBRDate(parsed) : s;
+  return `${formatShortBRDate(today)}: ${preencher(P.txtFaltaPrevisao, { volta })}`;
 }
 
 const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
@@ -4963,16 +5425,16 @@ const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, 
 }
 
 /** Complemento da observação de faturamento parcial: o que aconteceu com o saldo. */
-function saldoParcialText(situacaoNorm, rupturaRaw, today) {
-  if (situacaoNorm.includes('eliminad')) return 'Saldo restante cancelado';
+function saldoParcialText(situacaoNorm, rupturaRaw, today, P) {
+  if (situacaoNorm.includes('eliminad')) return P.txtSaldoCancelado;
   if (situacaoNorm.includes('sem saldo')) {
     const volta = parseRupturaDate(rupturaRaw, today);
     return volta && volta.getTime() >= today.getTime()
-      ? `Saldo restante em falta, previsao de normalizacao para ${formatShortBRDate(volta)}`
-      : 'Saldo restante em falta, sem previsao de normalizacao';
+      ? preencher(P.txtSaldoFaltaPrevisao, { volta: formatShortBRDate(volta) })
+      : P.txtSaldoFalta;
   }
-  if (/separa|conferencia|faturar|liberacao/.test(situacaoNorm)) return 'Saldo restante em separacao';
-  return 'Saldo restante pendente';
+  if (/separa|conferencia|faturar|liberacao/.test(situacaoNorm)) return P.txtSaldoSeparacao;
+  return P.txtSaldoPendente;
 }
 
 const ALERTAS = {
@@ -4997,11 +5459,19 @@ const ALERTAS = {
     holidays = [],
     clientRules = {},
     prazosUF = null,
+    regras = [], // regras personalizadas, na ordem em que valem
+    parametros = {},
     now = new Date()
   } = context;
 
+  const P = { ...DEFAULT_PARAMETROS, ...parametros };
+  const regrasAtivas = compilarRegras(regras);
+  const codigosFora = new Set((P.codigosForaPortfolio || []).map(pad6));
+  const sufixosFalta = (P.sufixosFalta || []).map((s) => `(${String(s).toLowerCase()})`);
+
   const today = todayUtc(now);
   const todayShort = formatShortBRDate(today);
+  const texto = (chave, vars) => `${todayShort}: ${preencher(P[chave], vars)}`;
   const holidaySet = new Set(holidays);
   const leadtimeUF = {
     SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2,
@@ -5022,16 +5492,17 @@ const ALERTAS = {
     const obsAntiga = raw['Observação'] || '';
     const motivoAntigoRaw = raw['Motivo'] || '';
 
-    const { primaryItem, codCBS, multiplicador, totvsRow, matchedOc, candidateCbs, ocSuggestions } = resolveDeParaAndTotvs({
+    const { primaryItem, codCBS, multiplicador, totvsRow, matchedOc, candidateCbs, ocSuggestions, foraPortfolio } = resolveDeParaAndTotvs({
       raw,
       deParaIdx,
-      totvsIdx
+      totvsIdx,
+      codigosFora
     });
 
     const hasDePara = Boolean(codCBS);
     const hasTotvs = Boolean(totvsRow);
 
-    const { sla, shortForaLtObs, source: prazoFonte, origem: prazoOrigem } = resolveSlaAndRule({
+    let { sla, uf, shortForaLtObs, source: prazoFonte, origem: prazoOrigem } = resolveSlaAndRule({
       codCliente,
       estab,
       totvsRow,
@@ -5039,8 +5510,52 @@ const ALERTAS = {
       leadtimeUF,
       prazosUF,
       cidadeByLoja: totvsIdx?.cidadeByLoja,
-      clientRules
+      clientRules,
+      parametros: P
     });
+
+    // Regras personalizadas: o que cada campo vale nesta linha
+    const logLinha = totvsRow?.logistica;
+    const linha = {
+      cod_cliente: codCliente,
+      cliente: raw['Cliente'],
+      estab,
+      cod_item: raw['Cód. Item'],
+      desc_item: raw['Desc. Item'],
+      num_oc: raw['Núm. OC'],
+      qtd_pendente: qtdPendente,
+      val_unit: valUnitGtplan,
+      dt_oc: dtOc,
+      dt_original: dtOrig,
+      prev_atual: prevAtual,
+      obs_atual: obsAntiga,
+      motivo_atual: motivoAntigoRaw,
+      cbs: codCBS,
+      desc_totvs: totvsRow?.descrProdut,
+      pedido: totvsRow?.pedido,
+      nf: stripLeadingZeros(totvsRow?.notaFiscal).replace(/^0$/, ''),
+      uf,
+      cidade: logLinha?.cidade || totvsIdx?.cidadeByLoja?.get(`${stripLeadingZeros(totvsRow?.cliente)}|${stripLeadingZeros(totvsRow?.loja)}`) || '',
+      saldo: totvsRow?.saldoDisp,
+      bloqueio: totvsRow?.bloqEstoque,
+      valor_totvs: totvsRow?.valorUnit,
+      situacao_totvs: logLinha?.situacao,
+      transportadora: logLinha?.transportadora,
+      status_transp: logLinha?.status
+    };
+    const regrasUsadas = new Map();
+    const usarRegra = (r, o) => {
+      if (!regrasUsadas.has(r.id)) regrasUsadas.set(r.id, { id: r.id, nome: r.nome, fez: [] });
+      regrasUsadas.get(r.id).fez.push(o);
+    };
+    const regraPrazo = regrasAtivas.find((r) => r.acoes.prazo && r.bate(linha));
+    if (regraPrazo) {
+      const { tipo, dias } = regraPrazo.acoes.prazo;
+      sla = tipo === 'fixo' ? dias : Math.max(1, sla + dias);
+      prazoFonte = 'regra';
+      prazoOrigem = tipo === 'fixo' ? `regra "${regraPrazo.nome}"` : `${prazoOrigem}, ${dias > 0 ? '+' : ''}${dias} pela regra "${regraPrazo.nome}"`;
+      usarRegra(regraPrazo, 'prazo');
+    }
 
     // 1. Núm. NF / Pedido & Dt. NF
     let numNfNum = 0;
@@ -5071,7 +5586,7 @@ const ALERTAS = {
     let carrierStaleDays = 0;
     if (carrierCat === 'em_transito' && rastreio.previsao) {
       const lateDays = diffCalendarDays(today, rastreio.previsao);
-      if (lateDays > CARRIER_STALE_DAYS) {
+      if (lateDays > P.diasRastreioParado) {
         // Previsão vencida há muito tempo sem baixa: status parado, decide pela regra de prazo
         carrierStaleDays = lateDays;
         carrierCat = 'sem_info';
@@ -5115,11 +5630,11 @@ const ALERTAS = {
 
     // 3. Validação de Caixaria (obsCaixaria)
     let obsCaixaria = '';
-    if (hasDePara && multiplicador > 0 && qtdPendente > 0) {
+    if (hasDePara && !foraPortfolio && multiplicador > 0 && qtdPendente > 0) {
       const ratio = qtdPendente / multiplicador;
       // Tolerância de ponto flutuante
       if (Math.abs(ratio - Math.round(ratio)) > 1e-6) {
-        obsCaixaria = `${todayShort}: Ajustar quantidade, item multiplo de ${multiplicador} unidades`;
+        obsCaixaria = texto('txtEmbalagem', { multiplo: multiplicador });
       }
     }
 
@@ -5127,10 +5642,10 @@ const ALERTAS = {
     let obsValor = '';
     let isSpot = false;
     if (totvsRow && Number.isFinite(totvsRow.valorUnit) && Number.isFinite(valUnitGtplan) && valUnitGtplan > 0) {
-      const valorMaxPermitido = valUnitGtplan * 1.03;
+      const valorMaxPermitido = valUnitGtplan * (1 + P.toleranciaValorPct / 100);
       if (totvsRow.valorUnit > valorMaxPermitido) {
         const valorAjustado = totvsRow.valorUnit * totvsRow.qntdEmbalagem;
-        obsValor = `${todayShort}: Ajustar valor para R$ ${formatMoney(valorAjustado, 4)}`;
+        obsValor = texto('txtValor', { valor: formatMoney(valorAjustado, 4) });
       }
     } else if (!totvsRow && codCBS) {
       const precoSpotRaw = totvsIdx?.semContratoByCbs?.get(codCBS);
@@ -5138,7 +5653,7 @@ const ALERTAS = {
         isSpot = true;
         let valorSpot = Math.round(precoSpotRaw * 100) / 100;
         if (valorSpot < 1) valorSpot += 0.005;
-        obsValor = `${todayShort}: Item fora de contrato, ajustar valor para R$ ${formatMoney(valorSpot, 2)}`;
+        obsValor = texto('txtSpot', { valor: formatMoney(valorSpot, 2) });
       }
     }
 
@@ -5148,25 +5663,17 @@ const ALERTAS = {
       ? totvsRow.saldoDisp >= (qtdPendente / (totvsRow.qntdEmbalagem || 1))
       : false;
     const saldoIndisponivel = totvsRow
-      ? !temSaldo && (totvsRow.bloqEstoque === '02' || totvsRow.bloqEstoque === '03')
+      ? !temSaldo && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque)
       : false;
-    const descEndsBoCa = totvsRow
-      ? /\((BO|CA)\)$/i.test(totvsRow.descrProdut.trim())
-      : false;
+    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
+    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
 
-    const obsLower = obsAntiga.toLowerCase();
     const obsNorm = normalizeText(obsAntiga);
 
-    const descontinuado = obsLower.includes('descontinuado');
-    const foiCancelado =
-      !temPedidoOuNota &&
-      (obsNorm.includes('fora de contrato') ||
-        obsNorm.includes('portfolio') ||
-        obsNorm.includes('fora de sp') ||
-        obsNorm.includes('formalizacao') ||
-        obsNorm.includes('cancelado'));
-    const naoRecebido = !temPedidoOuNota && obsNorm.includes('migrou');
-    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || obsNorm.includes('fornecedor');
+    const descontinuado = contemAlguma(obsNorm, P.palavrasDescontinuado);
+    const foiCancelado = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasCancelado);
+    const naoRecebido = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasNaoRecebido);
+    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
 
     // no_prazo & foi_entregue
     let noPrazo = false;
@@ -5177,7 +5684,7 @@ const ALERTAS = {
 
     let foiEntregue = false;
     if (numNfNum > 0 && dtNfDate) {
-      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, holidaySet), 3);
+      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, holidaySet), P.diasEntregaPresumida);
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
@@ -5193,80 +5700,102 @@ const ALERTAS = {
     } else if (foiCancelado) {
       slug = 'desc_cancelado';
       generatedObs = obsAntiga;
+    } else if (foraPortfolio && !temPedidoOuNota) {
+      slug = 'desc_cancelado';
+      generatedObs = texto('txtForaPortfolio');
     } else if (naoRecebido) {
       slug = 'desc_nao_recebido';
-      generatedObs = `${todayShort}: Pedido nao migrou no ARIBA`;
+      generatedObs = texto('txtNaoRecebido');
     } else if (isResiduo && numNfNum === 0) {
       // TOTVS eliminou o saldo: o item não vai ser entregue
       slug = 'desc_cancelado';
       generatedObs = /cancel|elimin|fora de contrato|portfolio/.test(obsNorm)
         ? obsAntiga
-        : `${todayShort}: Item nao sera atendido (saldo eliminado), favor cancelar a OC`;
+        : texto('txtSaldoEliminado');
     } else if (obsCaixaria) {
       slug = 'desc_embalagem';
       generatedObs = obsValor ? `${obsCaixaria} e ${obsValor}` : obsCaixaria;
-    } else if (obsValor.includes('valor')) {
+    } else if (obsValor) {
       slug = 'desc_valor';
       generatedObs = obsValor;
     } else if (carrierCat === 'recusa') {
       slug = 'desc_recusa';
-      generatedObs = `${todayShort}: Entrega recusada no recebimento${em(rastreio.ultimaOcorrencia || rastreio.entregueEm)}, NF ${nfRef}`;
+      generatedObs = texto('txtRecusa', { em_data: em(rastreio.ultimaOcorrencia || rastreio.entregueEm), nf: nfRef });
     } else if (carrierCat === 'devolucao') {
       slug = 'desc_recusa';
-      generatedObs = `${todayShort}: NF ${nfRef} em devolucao pela transportadora`;
+      generatedObs = texto('txtDevolucao', { nf: nfRef });
     } else if (isParcial && numNfNum > 0) {
       slug = 'desc_entrega_parcial';
       const transito = carrierCat === 'em_transito' && rastreio.previsao
         ? `, em transito com previsao para ${formatShortBRDate(carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao)}`
         : '';
       const head = delivered
-        ? `Entrega parcial${em(deliveredAt)}, sob NF ${nfRef}`
-        : `Faturamento parcial sob NF ${nfRef}${transito}`;
-      generatedObs = `${todayShort}: ${head}. ${saldoParcialText(situacaoNorm, totvsRow.rupturaRaw, today)}`;
+        ? preencher(P.txtParcialEntregue, { em_data: em(deliveredAt), nf: nfRef })
+        : preencher(P.txtParcialFaturado, { nf: nfRef, transito });
+      generatedObs = `${todayShort}: ${head}. ${saldoParcialText(situacaoNorm, totvsRow.rupturaRaw, today, P)}`;
     } else if (delivered) {
       slug = 'desc_entregue';
       generatedObs = carrierCat === 'ressalva'
-        ? `${todayShort}: Entregue com ressalva${em(deliveredAt)}, sob NF ${nfRef}`
-        : `${todayShort}: Entregue${em(deliveredAt)}, sob NF ${nfRef}`;
+        ? texto('txtRessalva', { em_data: em(deliveredAt), nf: nfRef })
+        : texto('txtEntregue', { em_data: em(deliveredAt), nf: nfRef });
     } else if (faltaIndustria) {
       slug = 'desc_falta';
       generatedObs = obsNorm.includes('falta')
         ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today);
+        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
     } else if (saldoIndisponivel) {
       slug = 'desc_indisponivel';
       generatedObs = obsNorm.includes('falta')
         ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today);
+        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
     } else if (carrierLate) {
       slug = 'desc_transportadora';
-      generatedObs = `${todayShort}: Em transito com atraso na transportadora, entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtAtrasoTransp', { previsao: novaPrevShort, nf: nfRef });
     } else if (numNfNum > 0 && foiEntregue && carrierCat === 'sem_info') {
-      // Sem rastreio confiável: entrega presumida pelo prazo (SLA + 3 dias)
+      // Sem rastreio confiável: entrega presumida pelo prazo (SLA + diasEntregaPresumida)
       slug = 'desc_entregue';
-      generatedObs = `${todayShort}: Entregue, sob NF ${numNfOut}`;
+      generatedObs = texto('txtEntregue', { em_data: '', nf: nfRef });
     } else if (numNfNum > 0 && !noPrazo) {
       slug = 'desc_fora_lt';
       generatedObs = shortForaLtObs
-        ? `${todayShort}: Entrega prevista para ${novaPrevShort}`
-        : `${todayShort}: OC fora do leadtime, entrega prevista para ${novaPrevShort}`;
-    } else if (numNfNum === 0 && dtOrig && diffCalendarDays(dtOrig, today) > 12) {
+        ? texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef })
+        : texto('txtForaLeadtime', { previsao: novaPrevShort, nf: nfRef });
+    } else if (numNfNum === 0 && dtOrig && diffCalendarDays(dtOrig, today) > P.diasNaData) {
       slug = 'desc_na_data';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
     } else if (numNfNum > 0) {
       slug = 'desc_faturado';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
     } else if (temPedidoOuNota) {
       slug = 'desc_faturamento';
-      generatedObs = `${todayShort}: Entrega prevista para ${novaPrevShort}`;
+      generatedObs = texto('txtPrevisao', { previsao: novaPrevShort, nf: nfRef });
+    }
+
+    // 6b. Regras personalizadas: a primeira que bater define o motivo e a primeira que bater define a observação
+    linha.situacao = slug;
+    linha.nova_prev = novaPrevDate;
+    const batem = regrasAtivas.filter((r) => (r.acoes.motivo || r.acoes.observacao) && r.bate(linha));
+    const regraMotivo = batem.find((r) => r.acoes.motivo);
+    const regraObs = batem.find((r) => r.acoes.observacao);
+    if (regraMotivo) {
+      usarRegra(regraMotivo, 'motivo');
+      if (regraMotivo.acoes.motivo.tipo === 'situacao') slug = regraMotivo.acoes.motivo.valor;
+    }
+    if (regraObs) {
+      usarRegra(regraObs, 'observacao');
+      generatedObs = textoDaRegra(
+        regraObs.acoes.observacao,
+        { previsao: novaPrevShort, nf: nfRef, pedido: totvsRow?.pedido || '', cbs: codCBS, item: raw['Desc. Item'], oc: raw['Núm. OC'], cliente: raw['Cliente'], cidade: linha.cidade },
+        today
+      );
     }
 
     // 7. Regra Anti-Repetição (mantém data original se o texto pós-data não mudou)
     let finalObs = generatedObs;
     let unchanged = false;
 
-    if (!slug) {
-      // Sem decisão automática: preserva observação existente
+    if (!generatedObs) {
+      // Sem texto novo: preserva observação existente
       finalObs = obsAntiga;
       if (motivoAntigoRaw && obsAntiga) unchanged = true;
     } else if (obsAntiga) {
@@ -5283,11 +5812,21 @@ const ALERTAS = {
       ? motiveResolver.resolve(codCliente, slug)
       : { codigo: '', desc: '', confidence: 'missing', candidates: [] };
 
+    // Motivo escolhido numa regra. Se o cliente não tem esse motivo, fica em branco para a pessoa escolher.
+    if (regraMotivo?.acoes.motivo.tipo === 'codigo') {
+      const m = motiveResolver.findByCodeOrDesc(codCliente, regraMotivo.acoes.motivo.valor);
+      resolvedMotive = { codigo: m?.codigo || '', desc: m?.desc || '', confidence: m ? 'confirmed' : 'missing', candidates: [] };
+    }
+
     // Se já veio motivo no CSV e não houve alteração ou não achamos slug automático, preserva motivo existente
     let finalMotivo = resolvedMotive.codigo;
     let motiveConfidence = resolvedMotive.confidence;
 
-    if (!slug && motivoAntigoRaw) {
+    if (regraMotivo) {
+      // A regra manda no motivo; só é "sem alteração" se o do portal já for o mesmo
+      const atual = motivoAntigoRaw && motiveResolver.findByCodeOrDesc(codCliente, motivoAntigoRaw);
+      unchanged = unchanged && Boolean(atual) && atual.codigo === finalMotivo;
+    } else if (!slug && motivoAntigoRaw) {
       const existing = motiveResolver.findByCodeOrDesc(codCliente, motivoAntigoRaw);
       finalMotivo = existing ? existing.codigo : motivoAntigoRaw;
       motiveConfidence = existing ? 'confirmed' : 'manual';
@@ -5337,6 +5876,8 @@ const ALERTAS = {
         multiplicador,
         hasDePara,
         hasTotvs,
+        foraPortfolio,
+        regras: [...regrasUsadas.values()], // regras personalizadas que mudaram esta linha
         totvsPedido: totvsRow?.pedido || '',
         totvsKey: totvsRow ? `${totvsRow.produto}|${matchedOc}` : '',
         candidateCbs,
@@ -5661,6 +6202,9 @@ const BASE_KEYS = ['todasBases', 'hospitais', 'motivos', 'motiveSlugMap'];
     deParaHidden: [],       // chaves 'codItem|codCBS' de itens da todasBases excluídos/substituídos pelo usuário
     motiveOverrides: {},    // { [codCliente]: { [slug]: codigo } }
     prazosUF: structuredClone(DEFAULT_PRAZOS_UF), // prazo por estado (capital/interior) de quem não está em Hospitais
+    regras: [],             // regras personalizadas, na ordem em que valem (ver core/regrasCustom.js)
+    parametros: {},         // só o que foi mudado em relação ao padrão (ver core/parametros.js)
+    baseEdits: {},          // edições sobre hospitais, motivos e mapa de motivos (ver core/baseEdits.js)
     holidays: [],           // ['2026-11-20', '2026-12-25']
     clientRules: {
       enableLegacyExceptions: true,
@@ -5794,7 +6338,7 @@ const { HAS_DEFAULT_CLOUD, HybridRepository, SupabaseClient, loadCloudConfig, sa
 const LS_CLOUD = 'gtplan_cloud_cfg';
 const LS_SESSION = 'gtplan_cloud_session';
 
-/** Chaves de configuração sincronizadas (além dos vínculos De-Para). */const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden', 'prazosUF'];
+/** Chaves de configuração sincronizadas (além dos vínculos De-Para). */const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden', 'prazosUF', 'regras', 'parametros', 'baseEdits'];
 
 function lsGet(key) {
   try {
@@ -6450,7 +6994,8 @@ class TriageTableController {
     onClearFilters,
     onRowUpdated,
     onOpenDeParaModal,
-    onLinkCbs
+    onLinkCbs,
+    getCodigoForaPortfolio
   }) {
     this.tbodyEl = tbodyEl;
     this.paginationEl = paginationEl;
@@ -6463,6 +7008,7 @@ class TriageTableController {
     this.onRowUpdated = onRowUpdated;
     this.onOpenDeParaModal = onOpenDeParaModal;
     this.onLinkCbs = onLinkCbs;
+    this.getCodigoForaPortfolio = getCodigoForaPortfolio;
 
     this.pageSize = 60;
     this.currentPage = 1;
@@ -6645,6 +7191,7 @@ class TriageTableController {
     const likely = suggestions.filter((s) => s.score > 0);
     const others = suggestions.filter((s) => s.score <= 0);
     const linked = meta.candidateCbs || [];
+    const codigoFora = this.getCodigoForaPortfolio?.();
 
     const sugItem = (s) => `
       <div class="link-sug ${s.score > 0 ? 'is-likely' : ''}">
@@ -6684,6 +7231,7 @@ class TriageTableController {
         <input type="text" class="cell-input mono" name="codes" placeholder="Ex.: 000445, 005958" />
         <input type="number" class="cell-input mono" name="mult" min="1" placeholder="auto" title="Unidades por caixa. Deixe vazio para usar o valor da base / TOTVS" style="width:70px;" />
         <button type="submit" class="btn btn-xs btn-primary">Salvar</button>
+        ${codigoFora && !meta.foraPortfolio && !meta.hasTotvs ? `<button type="button" class="btn btn-xs" style="grid-column:1/-1;" data-link-code="${esc(codigoFora)}" title="Vincula ao código ${esc(codigoFora)}. Dá para trocar depois">Não faz parte do portfólio</button>` : ''}
         <label class="link-scope" style="grid-column:1/-1;">
           <input type="checkbox" name="onlyClient" /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)}). Desmarcado: vale para todos
         </label>
@@ -6778,12 +7326,12 @@ class TriageTableController {
     const slot = tr.querySelector('[data-obs-suggestion]');
     if (!slot) return;
     const text = row.output['Observação'] || '';
-    const inferredSlug = inferSlugFromObservationText(stripDatePrefix(text));
+    const resolver = this.getMotiveResolver();
+    const inferredSlug = resolver.inferSlug(stripDatePrefix(text));
     if (!inferredSlug) {
       slot.innerHTML = '';
       return;
     }
-    const resolver = this.getMotiveResolver();
     const res = resolver.resolve(row.meta.codCliente, inferredSlug);
     if (!res.codigo || res.codigo === String(row.output['Motivo'] ?? '').trim()) {
       slot.innerHTML = '';
@@ -6973,14 +7521,14 @@ class TriageTableController {
       })
       .map((f) => {
         const body = stripDatePrefix(f.frase);
-        const slug = f.slug || inferSlugFromObservationText(body) || '';
+        const slug = f.slug || resolver.inferSlug(body) || '';
         return { body, slug, motive: motiveFor(slug), own: false };
       });
 
     // Texto livre que já indica um motivo: dá para manter o que foi digitado
     const typed = query.trim();
     if (typed && !options.some((o) => normalizeText(o.body) === normalizeText(typed))) {
-      const slug = inferSlugFromObservationText(typed) || '';
+      const slug = resolver.inferSlug(typed) || '';
       const motive = motiveFor(slug);
       if (motive?.codigo) options.push({ body: typed, slug, motive, own: true });
     }
@@ -7176,8 +7724,11 @@ class TriageTableController {
       );
     }
     if (meta.hasCaixaria) chips.push(`<span class="chip chip-warn" title="Qtd. pendente não é múltipla da embalagem">Caixa ×${esc(meta.multiplicador)}</span>`);
-    if (meta.hasValor) chips.push('<span class="chip chip-warn" title="Valor TOTVS mais de 3% acima do GTplan">Valor &gt;3%</span>');
+    if (meta.hasValor) chips.push('<span class="chip chip-warn" title="Valor TOTVS acima do GTplan além da tolerância">Valor acima</span>');
     if (meta.hasSpot) chips.push('<span class="chip chip-info" title="Item fora de contrato (SemContrato)">Spot</span>');
+    if (meta.regras?.length) {
+      chips.push(`<span class="chip chip-info" title="Regra personalizada: ${esc(meta.regras.map((r) => r.nome).join(' · '))}">Regra</span>`);
+    }
     if (meta.unchanged) chips.push('<span class="chip chip-neutral" title="Observação igual à já enviada">Sem alteração</span>');
     if (!meta.unchanged && !meta.needsMotivo && meta.hasDePara) chips.push(`<span class="chip chip-success">${icon('check')} Pronta</span>`);
 
@@ -7297,8 +7848,11 @@ class TriageTableController {
             ? `<button type="button" class="btn btn-xs btn-link-cbs has-hint" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Sem De-Para. O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}">${icon('plus')} ${esc(likely.codCBS)}?</button>`
             : `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
         } else if (!meta.hasTotvs) {
+          const codigo = meta.foraPortfolio
+            ? `<span class="cbs-fora" title="Vinculado a ${esc(meta.codCBS)}. Se o item entrar em linha, vincule o novo código CBS: ele passa a valer">Fora do portfólio</span>`
+            : `<span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>`;
           cbsCell = `
-            <div class="cbs-stack"><span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>
+            <div class="cbs-stack">${codigo}
             <button type="button" class="btn btn-xs btn-link-cbs ${likely ? 'has-hint' : ''}" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}"
               title="${likely ? `O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}` : 'Não achado no TOTVS: vincular outro código CBS'}">${icon('plus')}${likely ? ` ${esc(likely.codCBS)}?` : ' CBS'}</button></div>`;
         } else {
@@ -7388,6 +7942,727 @@ class TriageTableController {
 return { TriageTableController };
 })();
 
+// === src/ui/regrasTab.js ===
+const { RegrasTab } = (() => {
+/**
+ * regrasTab.js — aba "Regras personalizadas": lista na ordem em que valem, editor e prévia nas linhas carregadas.
+ */
+
+
+
+const esc = (v) =>
+  String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+const opt = (v, label, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(label)}</option>`;
+const semValor = (op) => Boolean(OPERADORES_REGRA.find((o) => o.id === op)?.semValor);
+const tipoDe = (campo) => CAMPOS_REGRA.find((c) => c.id === campo)?.tipo;
+
+const novaRegra = () => ({
+  id: newId(),
+  nome: '',
+  ativa: true,
+  combinar: 'todas',
+  condicoes: [{ campo: 'desc_item', op: 'contem', valor: '' }],
+  acoes: { motivo: null, observacao: '', prazo: null }
+});
+class RegrasTab {
+  /** @param {{getConfig, getMotiveResolver, onConfigChanged, showToast, previaRegra, contarRegras}} deps */
+  constructor(deps) {
+    Object.assign(this, deps);
+    this.rascunho = null; // regra em edição (cópia; só entra na configuração ao salvar)
+    this.timer = null;
+  }
+
+  render(container) {
+    this.root = document.createElement('div');
+    this.root.className = 'regras-tab';
+    container.replaceChildren(this.root);
+    this.root.addEventListener('click', (e) => this._onClick(e));
+    this.root.addEventListener('input', (e) => this._onInput(e));
+    this.root.addEventListener('change', (e) => this._onChange(e));
+    this._desenhar();
+  }
+
+  _desenhar() {
+    clearTimeout(this.timer);
+    this.root.innerHTML = this.rascunho ? this._editorHtml() : this._listaHtml();
+    if (this.rascunho) this._previa();
+  }
+
+  // ---------- Lista ----------
+
+  _listaHtml() {
+    const regras = this.getConfig().regras || [];
+    const { total, porId } = this.contarRegras();
+    const itens = regras
+      .map((r, i) => {
+        const d = descreverRegra(r);
+        const n = porId.get(r.id) || 0;
+        const ativa = r.ativa !== false;
+        return `
+        <li class="regra-item ${ativa ? '' : 'is-off'}">
+          <div class="regra-ordem">
+            <button type="button" class="btn btn-xs btn-ghost" data-mover="${i}:-1" ${i === 0 ? 'disabled' : ''} aria-label="Subir a regra ${esc(r.nome)}" title="Subir">↑</button>
+            <span class="mono">${i + 1}</span>
+            <button type="button" class="btn btn-xs btn-ghost" data-mover="${i}:1" ${i === regras.length - 1 ? 'disabled' : ''} aria-label="Descer a regra ${esc(r.nome)}" title="Descer">↓</button>
+          </div>
+          <div class="regra-corpo">
+            <strong>${esc(r.nome)}</strong>
+            <div class="sub-line"><b>Se</b> ${esc(d.se)}</div>
+            <div class="sub-line"><b>Então</b> ${esc(d.entao)}</div>
+          </div>
+          <div class="regra-acoes">
+            ${total ? `<span class="chip ${ativa && n ? 'chip-info' : 'chip-neutral'}">${ativa ? `${fmt(n)} linha${n === 1 ? '' : 's'}` : 'Desligada'}</span>` : ''}
+            <label class="regra-liga"><input type="checkbox" data-ligar="${i}" ${ativa ? 'checked' : ''} /> Ligada</label>
+            <button type="button" class="btn btn-xs" data-editar="${i}">Editar</button>
+            <button type="button" class="btn btn-xs btn-danger-ghost" data-excluir="${i}">Excluir</button>
+          </div>
+        </li>`;
+      })
+      .join('');
+    return `
+      <div class="regras-topo">
+        <div class="sub-line">
+          As regras são aplicadas depois do cálculo automático. Se mais de uma servir para a mesma linha, vale a que está mais acima.
+          Linhas que você editou à mão não mudam.
+        </div>
+        <button type="button" class="btn btn-primary" data-nova>+ Nova regra</button>
+      </div>
+      ${
+        regras.length
+          ? `<ol class="regras-lista">${itens}</ol>`
+          : `<div class="regras-vazio"><strong>Nenhuma regra criada</strong>
+               <div class="sub-line">Exemplo: se <b>Desc. Item</b> contém "luva" e o <b>Cód. Cliente</b> é 113, usar um motivo e uma observação específicos.</div></div>`
+      }`;
+  }
+
+  async _salvarLista(regras, msg) {
+    const config = this.getConfig();
+    config.regras = regras;
+    await this.onConfigChanged(config, true);
+    this.showToast(msg, 'success');
+    this._desenhar();
+  }
+
+  // ---------- Editor ----------
+
+  _editorHtml() {
+    const r = this.rascunho;
+    const grupos = [...new Set(CAMPOS_REGRA.map((c) => c.grupo))];
+    const campos = (sel) =>
+      grupos.map((g) => `<optgroup label="${g}">${CAMPOS_REGRA.filter((c) => c.grupo === g).map((c) => opt(c.id, c.label, sel)).join('')}</optgroup>`).join('');
+    const valor = (c, i) => {
+      if (semValor(c.op)) return '<span></span>';
+      const tipo = tipoDe(c.campo);
+      if (tipo === 'situacao') {
+        return `<select data-cond="${i}:valor" aria-label="Valor">${opt('', 'Escolha…', c.valor)}${INTENT_SLUGS.map((s) => opt(s.slug, s.label, c.valor)).join('')}</select>`;
+      }
+      const dica = { numero: 'Ex.: 10', data: 'dd/mm/aaaa', texto: 'Vários: separe com ;' }[tipo];
+      return `<input data-cond="${i}:valor" value="${esc(c.valor)}" placeholder="${dica}" aria-label="Valor" />`;
+    };
+    const m = r.acoes.motivo;
+    const p = r.acoes.prazo;
+    return `
+      <div class="form-field">
+        <label for="regra-nome">Nome da regra</label>
+        <input id="regra-nome" data-nome value="${esc(r.nome)}" placeholder="Ex.: Luvas do cliente 113" />
+      </div>
+
+      <section class="regra-bloco">
+        <div class="regra-bloco-titulo"><strong>Se</strong>
+          <select data-combinar aria-label="Como juntar as condições">
+            ${opt('todas', 'todas as condições baterem', r.combinar)}${opt('qualquer', 'qualquer condição bater', r.combinar)}
+          </select>
+        </div>
+        ${r.condicoes
+          .map(
+            (c, i) => `
+          <div class="regra-cond">
+            <select data-cond="${i}:campo" aria-label="Campo">${campos(c.campo)}</select>
+            <select data-cond="${i}:op" aria-label="Comparação">${operadoresDoCampo(c.campo).map((o) => opt(o.id, o.label, c.op)).join('')}</select>
+            ${valor(c, i)}
+            <button type="button" class="btn btn-xs btn-ghost" data-tirar-cond="${i}" ${r.condicoes.length === 1 ? 'disabled' : ''} aria-label="Remover condição">×</button>
+          </div>`
+          )
+          .join('')}
+        <div><button type="button" class="btn btn-xs" data-mais-cond>+ Condição</button>
+          <span class="sub-line">Maiúsculas e acentos não fazem diferença.</span></div>
+      </section>
+
+      <section class="regra-bloco">
+        <div class="regra-bloco-titulo"><strong>Então</strong></div>
+        <div class="regra-acao">
+          <label for="regra-motivo">Motivo</label>
+          <select id="regra-motivo" data-motivo-tipo>
+            ${opt('', 'Não mudar', m?.tipo || '')}${opt('situacao', 'Pela situação (serve para vários clientes)', m?.tipo)}${opt('codigo', 'Um motivo exato do cliente', m?.tipo)}
+          </select>
+          ${this._motivoHtml(m)}
+        </div>
+        <div class="regra-acao">
+          <label for="regra-obs">Observação</label>
+          <div class="regra-obs">
+            <input id="regra-obs" data-obs value="${esc(r.acoes.observacao)}" placeholder="Vazio: não mudar. A data dd/mm: entra sozinha na frente" />
+            <div class="regra-vars"><span class="sub-line">Inserir:</span>${VARS_OBSERVACAO.map((v) => `<button type="button" class="btn btn-xs btn-ghost mono" data-var="${v}">{${v}}</button>`).join('')}</div>
+          </div>
+        </div>
+        <div class="regra-acao">
+          <label for="regra-prazo">Prazo de entrega</label>
+          <select id="regra-prazo" data-prazo-tipo>
+            ${opt('', 'Não mudar', p?.tipo || '')}${opt('fixo', 'Usar um prazo fixo', p?.tipo)}${opt('somar', 'Somar ou tirar dias', p?.tipo)}
+          </select>
+          ${p ? `<span class="regra-dias"><input type="number" data-prazo-dias value="${Number.isFinite(p.dias) ? p.dias : ''}" aria-label="Dias úteis" /> dias úteis</span>` : ''}
+        </div>
+      </section>
+
+      <section class="regra-bloco regra-previa" data-previa aria-live="polite"></section>
+
+      <div class="regra-rodape">
+        <button type="button" class="btn btn-ghost" data-cancelar>Cancelar</button>
+        <button type="button" class="btn btn-primary" data-salvar>Salvar regra</button>
+      </div>`;
+  }
+
+  /** Clientes citados em "Cód. Cliente é igual a". */
+  _clientesDaRegra() {
+    return this.rascunho.condicoes
+      .filter((c) => c.campo === 'cod_cliente' && c.op === 'igual')
+      .flatMap((c) => String(c.valor).split(';'))
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  _motivoHtml(m) {
+    if (!m) return '';
+    if (m.tipo === 'situacao') {
+      return `<select data-motivo-valor aria-label="Situação">${opt('', 'Escolha…', m.valor)}${INTENT_SLUGS.map((s) => opt(s.slug, s.label, m.valor)).join('')}</select>`;
+    }
+    const clientes = this._clientesDaRegra();
+    const resolver = this.getMotiveResolver();
+    const lista = clientes.flatMap((c) => resolver.getClientMotives(c));
+    if (!lista.length) {
+      return `<span class="sub-line">${clientes.length ? `Não há motivos cadastrados para o cliente ${esc(clientes.join(', '))}.` : 'Inclua a condição <b>Cód. Cliente é igual a</b> para ver os motivos dele.'}</span>`;
+    }
+    const fora = m.valor && !lista.some((x) => x.codigo === m.valor) ? opt(m.valor, `${m.valor} (não é deste cliente)`, m.valor) : '';
+    return `<select data-motivo-valor aria-label="Motivo do cliente">${opt('', 'Escolha…', m.valor)}${fora}${lista
+      .map((x) => opt(x.codigo, `${clientes.length > 1 ? `${x.codCliente}: ` : ''}${x.codigo} — ${x.desc}`, m.valor))
+      .join('')}</select>`;
+  }
+
+  // ---------- Prévia ----------
+
+  _agendarPrevia() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this._previa(), 350);
+  }
+
+  _previa() {
+    const el = this.root?.querySelector('[data-previa]');
+    if (!el || !this.rascunho) return;
+    const erro = validarRegra({ ...this.rascunho, nome: this.rascunho.nome || 'x' });
+    if (erro) {
+      el.innerHTML = `<div class="sub-line">Prévia: ${esc(erro)}</div>`;
+      return;
+    }
+    const v = this.previaRegra(this._comRascunho(), this.rascunho.id);
+    if (!v) {
+      el.innerHTML = '<div class="sub-line">Carregue o CSV do GTplan para ver quantas linhas esta regra muda. Dá para salvar mesmo assim.</div>';
+      return;
+    }
+    const notas = [
+      v.acima ? `Outras ${fmt(v.acima)} também batem, mas uma regra mais acima já decide.` : '',
+      v.editadas ? `${fmt(v.editadas)} foram editadas à mão e ficam como estão.` : '',
+      v.semMotivo ? `${fmt(v.semMotivo)} ficam sem motivo: o cliente não tem o motivo escolhido.` : ''
+    ].filter(Boolean);
+    const mudou = (a, b) => (a === b ? `<span class="muted">${esc(b || '—')}</span>` : `<span class="muted antes">${esc(a || 'vazio')}</span><br>${esc(b || 'vazio')}`);
+    el.innerHTML = `
+      <div><strong>Esta regra vale para ${fmt(v.afetadas)} de ${fmt(v.total)} linhas carregadas</strong>${this.rascunho.ativa === false ? ' <span class="chip chip-neutral">Desligada: só vale quando ligar</span>' : ''}</div>
+      ${notas.map((n) => `<div class="sub-line">${n}</div>`).join('')}
+      ${
+        v.exemplos.length
+          ? `<div class="regra-exemplos"><table class="triage-table">
+              <thead><tr><th>Linha</th><th>Item</th><th>Motivo</th><th>Observação</th><th>Nova Prev.</th></tr></thead>
+              <tbody>${v.exemplos
+                .map(
+                  (x) => `<tr><td class="mono">${x.linha}</td><td>${esc(x.item)}<div class="sub-line">${esc(x.cliente)}</div></td>
+                    <td>${mudou(x.antes.motivo, x.depois.motivo)}</td><td>${mudou(x.antes.obs, x.depois.obs)}</td><td class="mono">${mudou(x.antes.prev, x.depois.prev)}</td></tr>`
+                )
+                .join('')}</tbody></table></div>
+             ${v.afetadas > v.exemplos.length ? `<div class="sub-line">Mostrando as ${v.exemplos.length} primeiras.</div>` : ''}`
+          : ''
+      }`;
+  }
+
+  /** Lista de regras com o rascunho no lugar (nova: no fim). */
+  _comRascunho() {
+    const regras = this.getConfig().regras || [];
+    return regras.some((r) => r.id === this.rascunho.id)
+      ? regras.map((r) => (r.id === this.rascunho.id ? this.rascunho : r))
+      : [...regras, this.rascunho];
+  }
+
+  // ---------- Eventos ----------
+
+  async _onClick(e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const d = b.dataset;
+    const regras = this.getConfig().regras || [];
+    const r = this.rascunho;
+    if ('nova' in d) {
+      this.rascunho = novaRegra();
+      this._desenhar();
+      this.root.querySelector('[data-nome]').focus();
+    } else if (d.editar) {
+      this.rascunho = structuredClone(regras[Number(d.editar)]);
+      this._desenhar();
+    } else if (d.mover) {
+      const [i, passo] = d.mover.split(':').map(Number);
+      const nova = [...regras];
+      nova.splice(i + passo, 0, ...nova.splice(i, 1));
+      await this._salvarLista(nova, 'Ordem das regras atualizada.');
+    } else if (d.excluir) {
+      const alvo = regras[Number(d.excluir)];
+      if (!window.confirm(`Excluir a regra "${alvo.nome}"?`)) return;
+      await this._salvarLista(regras.filter((x) => x.id !== alvo.id), 'Regra excluída.');
+    } else if ('cancelar' in d) {
+      this.rascunho = null;
+      this._desenhar();
+    } else if ('salvar' in d) {
+      const erro = validarRegra(r);
+      if (erro) {
+        this.showToast(erro, 'error');
+        return;
+      }
+      r.nome = r.nome.trim();
+      const lista = this._comRascunho();
+      this.rascunho = null;
+      await this._salvarLista(lista, `Regra "${r.nome}" salva.`);
+    } else if ('maisCond' in d) {
+      r.condicoes.push({ campo: 'cod_cliente', op: 'igual', valor: '' });
+      this._desenhar();
+    } else if (d.tirarCond) {
+      r.condicoes.splice(Number(d.tirarCond), 1);
+      this._desenhar();
+    } else if (d.var) {
+      const inp = this.root.querySelector('[data-obs]');
+      inp.setRangeText(`{${d.var}}`, inp.selectionStart, inp.selectionEnd, 'end');
+      r.acoes.observacao = inp.value;
+      inp.focus();
+      this._agendarPrevia();
+    }
+  }
+
+  _onInput(e) {
+    const { target: t } = e;
+    const r = this.rascunho;
+    if (!r || t.tagName !== 'INPUT') return;
+    if ('nome' in t.dataset) {
+      r.nome = t.value;
+      return;
+    }
+    if ('obs' in t.dataset) r.acoes.observacao = t.value;
+    else if ('prazoDias' in t.dataset) r.acoes.prazo.dias = t.value === '' ? NaN : Number(t.value);
+    else if (t.dataset.cond) r.condicoes[parseInt(t.dataset.cond, 10)].valor = t.value;
+    else return;
+    this._agendarPrevia();
+  }
+
+  async _onChange(e) {
+    const { target: t } = e;
+    if (t.dataset.ligar) {
+      const regras = this.getConfig().regras.map((x, i) => (i === Number(t.dataset.ligar) ? { ...x, ativa: t.checked } : x));
+      await this._salvarLista(regras, t.checked ? 'Regra ligada.' : 'Regra desligada.');
+      return;
+    }
+    const r = this.rascunho;
+    if (!r) return;
+    if (t.tagName === 'INPUT') {
+      // Trocar o cliente muda a lista de motivos dele (sem redesenhar a tela, para não perder o foco)
+      const c = t.dataset.cond && r.condicoes[parseInt(t.dataset.cond, 10)];
+      if (c?.campo === 'cod_cliente' && r.acoes.motivo?.tipo === 'codigo') this._atualizarMotivo();
+      return;
+    }
+    if ('combinar' in t.dataset) r.combinar = t.value;
+    else if (t.dataset.cond) {
+      const [i, prop] = t.dataset.cond.split(':');
+      const c = r.condicoes[Number(i)];
+      const tipoAntes = tipoDe(c.campo);
+      c[prop] = t.value;
+      if (prop === 'campo') {
+        if (tipoDe(c.campo) !== tipoAntes) c.valor = '';
+        const ops = operadoresDoCampo(c.campo);
+        if (!ops.some((o) => o.id === c.op)) c.op = ops[0].id;
+      }
+      if (prop !== 'valor') this._desenhar();
+    } else if ('motivoTipo' in t.dataset) {
+      r.acoes.motivo = t.value ? { tipo: t.value, valor: '' } : null;
+      this._desenhar();
+    } else if ('motivoValor' in t.dataset) {
+      r.acoes.motivo.valor = t.value;
+      r.acoes.motivo.desc = t.selectedOptions[0].text; // só para mostrar na lista
+    }
+    else if ('prazoTipo' in t.dataset) {
+      r.acoes.prazo = t.value ? { tipo: t.value, dias: r.acoes.prazo?.dias ?? NaN } : null;
+      this._desenhar();
+    }
+    this._agendarPrevia();
+  }
+
+  _atualizarMotivo() {
+    const sel = this.root.querySelector('[data-motivo-tipo]');
+    while (sel.nextSibling) sel.nextSibling.remove();
+    sel.insertAdjacentHTML('afterend', this._motivoHtml(this.rascunho.acoes.motivo));
+  }
+}
+
+return { RegrasTab };
+})();
+
+// === src/ui/parametrosTab.js ===
+const { renderParametrosTab } = (() => {
+/**
+ * parametrosTab.js — aba "Parâmetros do cálculo": números, listas de palavras e textos que antes eram fixos no código.
+ */
+
+
+const esc = (v) =>
+  String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const situacao = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug;
+const emTexto = (v) => (Array.isArray(v) ? v.join('; ') : String(v ?? ''));
+
+const pesosEmTexto = (l) => (l || []).map(([p, n]) => `${p} = ${n}`).join('\n');
+function lerPesos(s, nome) {
+  const out = [];
+  for (const linha of String(s).split('\n').map((x) => x.trim()).filter(Boolean)) {
+    const m = linha.match(/^(.+?)\s*=\s*(\d+)$/);
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 10) return { erro: `${nome}: escreva "palavra = peso", com peso de 1 a 10 ("${linha}").` };
+    out.push([m[1], Number(m[2])]);
+  }
+  return { valor: out };
+}
+function renderParametrosTab(container, { getConfig, onConfigChanged, showToast }) {
+  const config = getConfig();
+  const P = getParametros(config);
+  const slugsTexto = [...new Set([...Object.keys(DEFAULT_PARAMETROS.palavrasTexto), ...INTENT_SLUGS.map((s) => s.slug)])];
+
+  const campo = (d) => {
+    const mudou = !igual(P[d.chave], d.padrao);
+    const ctl =
+      d.tipo === 'numero'
+        ? `<input type="number" step="any" min="${d.min}" max="${d.max}" id="p-${d.chave}" data-param="${d.chave}" value="${esc(P[d.chave])}" />`
+        : `<input id="p-${d.chave}" data-param="${d.chave}" value="${esc(emTexto(P[d.chave]))}" />`;
+    const ajuda = [d.ajuda, d.vars?.length ? `Pode usar ${d.vars.map((v) => `{${v}}`).join(', ')}.` : ''].filter(Boolean).join(' ');
+    return `
+      <div class="form-field param-campo">
+        <label for="p-${d.chave}">${esc(d.label)} ${mudou ? '<span class="chip chip-info">Alterado</span>' : ''}</label>
+        ${ctl}
+        ${ajuda ? `<span class="sub-line">${esc(ajuda)}</span>` : ''}
+        ${mudou ? `<span class="sub-line">Padrão: ${esc(emTexto(d.padrao))} <button type="button" class="btn btn-xs btn-ghost" data-padrao="${d.chave}">Usar o padrão</button></span>` : ''}
+      </div>`;
+  };
+  const grupo = (g) => PARAM_DEFS.filter((d) => d.grupo === g).map(campo).join('');
+
+  const root = document.createElement('div');
+  root.className = 'param-tab';
+  root.innerHTML = `
+    <div class="sub-line">Estes valores valem para todas as linhas. Para um caso específico (um cliente, um item), use <strong>Regras personalizadas</strong>.</div>
+    <section><h3>Números</h3><div class="param-grid">${grupo('numeros')}</div></section>
+    <section><h3>Palavras e códigos</h3><div class="sub-line">Separe com ponto e vírgula.</div><div class="param-grid">${grupo('listas')}</div></section>
+    <section><h3>Textos da observação</h3><div class="sub-line">A data dd/mm: entra sozinha na frente.</div><div class="param-grid">${grupo('textos')}</div></section>
+    <details><summary>Palavras na observação que indicam a situação</summary>
+      <div class="sub-line">Usadas ao digitar uma observação, para sugerir o motivo. Vale a primeira situação da lista que tiver uma palavra no texto.</div>
+      <div class="param-grid">${slugsTexto
+        .map((s) => `<div class="form-field"><label for="pt-${s}">${esc(situacao(s))}</label><input id="pt-${s}" data-pal-texto="${s}" value="${esc(emTexto(P.palavrasTexto[s] || []))}" /></div>`)
+        .join('')}</div></details>
+    <details><summary>Palavras no nome do motivo do cliente</summary>
+      <div class="sub-line">Usadas quando o cliente não tem um motivo revisado nem no mapa. Uma por linha, com peso de 1 a 10: ganha o motivo de maior peso.</div>
+      <div class="param-grid">${INTENT_SLUGS.map(
+        ({ slug, label }) => `<div class="form-field"><label for="pm-${slug}">${esc(label)}</label><textarea rows="5" class="cell-input" id="pm-${slug}" data-pal-motivo="${slug}">${esc(pesosEmTexto(P.palavrasMotivo[slug]))}</textarea></div>`
+      ).join('')}</div></details>
+    <div class="regra-rodape">
+      <button type="button" class="btn btn-danger-ghost" data-tudo-padrao>Voltar tudo ao padrão</button>
+      <button type="button" class="btn btn-primary" data-salvar>Salvar parâmetros</button>
+    </div>`;
+  container.replaceChildren(root);
+
+  const gravar = async (parametros, msg) => {
+    config.parametros = parametros;
+    await onConfigChanged(config, true);
+    showToast(msg, 'success');
+    renderParametrosTab(container, { getConfig, onConfigChanged, showToast });
+  };
+
+  root.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.padrao) {
+      const def = PARAM_DEFS.find((d) => d.chave === b.dataset.padrao);
+      root.querySelector(`[data-param="${def.chave}"]`).value = emTexto(def.padrao);
+      showToast('Valor padrão preenchido. Clique em "Salvar parâmetros" para valer.');
+    } else if ('tudoPadrao' in b.dataset) {
+      if (!window.confirm('Voltar todos os números, palavras e textos desta tela ao padrão?')) return;
+      // As exceções por estabelecimento ficam em outra tela e não são tocadas
+      const { excecoesEstab } = config.parametros || {};
+      await gravar(excecoesEstab ? { excecoesEstab } : {}, 'Parâmetros de volta ao padrão.');
+    } else if ('salvar' in b.dataset) {
+      // Guarda só o que é diferente do padrão
+      const { excecoesEstab } = config.parametros || {};
+      const novo = excecoesEstab ? { excecoesEstab } : {};
+      const erro = (msg, el) => {
+        showToast(msg, 'error');
+        const det = el.closest('details');
+        if (det) det.open = true;
+        el.focus();
+      };
+      for (const d of PARAM_DEFS) {
+        const el = root.querySelector(`[data-param="${d.chave}"]`);
+        const r = lerParametro(d, el.value);
+        if (r.erro) return erro(r.erro, el);
+        if (!igual(r.valor, d.padrao)) novo[d.chave] = r.valor;
+      }
+      const grupoSlug = (attr, chave, ler) => {
+        const difs = {};
+        for (const el of root.querySelectorAll(`[data-${attr}]`)) {
+          const slug = el.getAttribute(`data-${attr}`);
+          const r = ler(el.value, situacao(slug));
+          if (r.erro) {
+            erro(r.erro, el);
+            return false;
+          }
+          if (!igual(r.valor, DEFAULT_PARAMETROS[chave][slug] || [])) difs[slug] = r.valor;
+        }
+        if (Object.keys(difs).length) novo[chave] = difs;
+        return true;
+      };
+      if (!grupoSlug('pal-texto', 'palavrasTexto', (s) => lerParametro({ tipo: 'lista' }, s))) return;
+      if (!grupoSlug('pal-motivo', 'palavrasMotivo', lerPesos)) return;
+      await gravar(novo, 'Parâmetros salvos e lote recalculado.');
+    }
+  });
+}
+
+return { renderParametrosTab };
+})();
+
+// === src/ui/basesEditor.js ===
+const { BASES_EDITAVEIS, BasesEditor } = (() => {
+/**
+ * basesEditor.js — consulta e edição de motivos, hospitais, mapa de motivos e frases (aba "Consultar bases").
+ * Fornece as linhas e colunas para a tabela do adminModal e trata os botões de edição.
+ */
+
+
+
+const esc = (v) =>
+  String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const situacao = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug || '—';
+const BASES_EDITAVEIS = {
+  motivos: {
+    titulo: 'Motivos por cliente',
+    um: 'motivo',
+    colunas: [
+      { k: 'codCliente', label: 'Cód. Cliente', mono: true, req: true },
+      { k: 'cliente', label: 'Cliente' },
+      { k: 'codigo', label: 'Código GTplan', mono: true, req: true },
+      { k: 'desc', label: 'Descrição do motivo no portal', req: true }
+    ]
+  },
+  hospitais: {
+    titulo: 'Hospitais / lojas',
+    um: 'hospital',
+    dica: 'Quem não está nesta lista usa o prazo do estado, em <strong>Prazos e feriados</strong>.',
+    colunas: [
+      { k: 'estab', label: 'Estabelecimento (Estab.)', req: true },
+      { k: 'nome', label: 'Nome / razão' },
+      { k: 'codCliente', label: 'Cliente TOTVS', mono: true },
+      { k: 'loja', label: 'Loja TOTVS', mono: true },
+      { k: 'uf', label: 'UF', mono: true },
+      { k: 'sla', label: 'Prazo (dias úteis)', mono: true, req: true, tipo: 'dias' }
+    ]
+  },
+  motiveSlugMap: {
+    titulo: 'Mapa de motivos',
+    um: 'item do mapa',
+    dica: 'Quando o cliente tem um motivo com exatamente esta descrição, ele é usado para a situação ao lado.',
+    colunas: [
+      { k: 'desc', label: 'Descrição do motivo', req: true },
+      { k: 'slug', label: 'Situação', req: true, tipo: 'situacao' }
+    ]
+  },
+  frases: {
+    titulo: 'Frases padrão',
+    um: 'frase',
+    colunas: [
+      { k: 'frase', label: 'Frase', req: true },
+      { k: 'slug', label: 'Situação', tipo: 'situacao' }
+    ]
+  }
+};
+
+const ORIGEM = { novo: ['chip-info', 'Novo'], editado: ['chip-info', 'Editado'], excluido: ['chip-neutral', 'Excluído'] };
+class BasesEditor {
+  /** @param {{getConfig, getBaseOriginal:(nome)=>Array, onConfigChanged, showToast, redesenhar}} deps */
+  constructor(deps) {
+    Object.assign(this, deps);
+    this.fechar();
+    this.verExcluidos = false;
+  }
+
+  fechar() {
+    this.editando = null; // chave da linha em edição, ou '+' para uma nova
+  }
+
+  linhas(nome, { comExcluidos = false } = {}) {
+    const config = this.getConfig();
+    if (nome === 'frases') return (config.frases || []).map((f, i) => ({ ...f, _key: String(i), _origem: 'original' }));
+    return listarBase(nome, this.getBaseOriginal(nome), config.baseEdits, { comExcluidos });
+  }
+
+  /** Dados para a tabela: linhas filtradas, cabeçalho e desenho de cada linha. */
+  tabela(nome, { busca = '', cliente = '' } = {}) {
+    const def = BASES_EDITAVEIS[nome];
+    const todas = this.linhas(nome, { comExcluidos: true });
+    const excluidas = todas.filter((r) => r._origem === 'excluido').length;
+    if (!excluidas) this.verExcluidos = false;
+    const q = normalizeText(busca);
+    const rows = todas.filter((r) => {
+      if ((r._origem === 'excluido') !== this.verExcluidos) return false;
+      if (cliente && r.codCliente !== cliente) return false;
+      return !q || normalizeText(def.colunas.map((c) => (c.tipo === 'situacao' ? situacao(r[c.k]) : r[c.k])).join(' ')).includes(q);
+    });
+    return {
+      rows,
+      columnsHtml: `${def.colunas.map((c) => `<th>${c.label}</th>`).join('')}<th></th>`,
+      renderRowHtml: (r) => this._linhaHtml(def, r),
+      novaLinhaHtml: this.editando === '+' ? this._edicaoHtml(def, { _key: '+', codCliente: cliente }) : '',
+      barraHtml: `
+        <div class="bases-barra">
+          ${def.dica ? `<span class="sub-line">${def.dica}</span>` : ''}
+          <span class="bases-barra-acoes">
+            ${excluidas ? `<button type="button" class="btn btn-xs ${this.verExcluidos ? 'btn-primary' : ''}" data-be-excluidos>${this.verExcluidos ? 'Voltar à lista' : `Ver excluídos (${excluidas})`}</button>` : ''}
+            <button type="button" class="btn btn-xs btn-primary" data-be-novo>+ Adicionar ${def.um}</button>
+          </span>
+        </div>`
+    };
+  }
+
+  _linhaHtml(def, r) {
+    if (this.editando === r._key) return this._edicaoHtml(def, r);
+    const [cls, rotulo] = ORIGEM[r._origem] || [];
+    const chip = rotulo ? ` <span class="chip ${cls}">${rotulo}</span>` : '';
+    const k = esc(r._key);
+    const acoes =
+      r._origem === 'excluido'
+        ? `<button type="button" class="btn btn-xs" data-be-restaurar="${k}">Restaurar</button>`
+        : `<button type="button" class="btn btn-xs" data-be-editar="${k}">Editar</button>
+           ${r._origem === 'editado' ? `<button type="button" class="btn btn-xs" data-be-restaurar="${k}" title="Desfazer a edição">Original</button>` : ''}
+           <button type="button" class="btn btn-xs btn-danger-ghost" data-be-excluir="${k}">Excluir</button>`;
+    return `<tr class="${r._origem === 'excluido' ? 'row-hidden' : ''}">${def.colunas
+      .map((c, i) => `<td class="${c.mono ? 'mono' : ''}">${esc(c.tipo === 'situacao' ? situacao(r[c.k]) : r[c.k])}${i === 0 ? chip : ''}</td>`)
+      .join('')}<td class="row-actions">${acoes}</td></tr>`;
+  }
+
+  _edicaoHtml(def, r) {
+    const ctl = (c) => {
+      if (c.tipo === 'situacao') {
+        return `<select class="cell-input" data-be="${c.k}" aria-label="${c.label}"><option value="">${c.req ? 'Escolha…' : 'Nenhuma em especial'}</option>${INTENT_SLUGS.map(
+          (s) => `<option value="${s.slug}" ${s.slug === r[c.k] ? 'selected' : ''}>${esc(s.label)}</option>`
+        ).join('')}</select>`;
+      }
+      return `<input class="cell-input ${c.mono ? 'mono' : ''}" ${c.tipo === 'dias' ? 'type="number" min="1" max="90"' : ''} data-be="${c.k}" value="${esc(r[c.k])}" aria-label="${c.label}" />`;
+    };
+    return `<tr class="row-editing">${def.colunas.map((c) => `<td>${ctl(c)}</td>`).join('')}
+      <td class="row-actions"><button type="button" class="btn btn-xs btn-primary" data-be-salvar="${esc(r._key)}">Salvar</button>
+      <button type="button" class="btn btn-xs btn-ghost" data-be-cancelar>Cancelar</button></td></tr>`;
+  }
+
+  /** Lê e confere a linha em edição. @returns {{rec?:object, erro?:string}} */
+  _ler(nome, tr, key) {
+    const def = BASES_EDITAVEIS[nome];
+    const rec = {};
+    for (const c of def.colunas) {
+      const v = tr.querySelector(`[data-be="${c.k}"]`).value.trim();
+      if (c.req && !v) return { erro: `Preencha "${c.label}".` };
+      if (c.tipo === 'dias') {
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > 90) return { erro: 'Prazo: use de 1 a 90 dias úteis.' };
+        rec[c.k] = n;
+      } else rec[c.k] = c.k === 'uf' ? v.toUpperCase() : v;
+    }
+    if (nome === 'hospitais') {
+      if (rec.uf && !/^[A-Z]{2}$/.test(rec.uf)) return { erro: 'UF: use a sigla com 2 letras.' };
+      rec.concat2 = ''; // código antigo cliente+loja da planilha: refeito a partir dos campos acima
+    }
+    const chave = nome === 'frases' ? (f) => normalizeText(f.frase) : CHAVE_BASE[nome];
+    if (this.linhas(nome).some((r) => r._key !== key && chave(r) === chave(rec))) return { erro: `Já existe ${def.um} com esses dados.` };
+    return { rec };
+  }
+
+  ligar(root, nome) {
+    const config = this.getConfig();
+    const def = BASES_EDITAVEIS[nome];
+    const gravar = async (msg) => {
+      this.fechar();
+      await this.onConfigChanged(config, true);
+      this.showToast(msg, 'success');
+      this.redesenhar();
+    };
+    const on = (sel, fn) => root.querySelectorAll(sel).forEach((b) => b.addEventListener('click', () => fn(b)));
+    const editar = (k) => {
+      this.editando = k;
+      this.redesenhar();
+      root.querySelector('.row-editing [data-be]')?.focus();
+    };
+    on('[data-be-novo]', () => {
+      this.verExcluidos = false;
+      editar('+');
+    });
+    on('[data-be-editar]', (b) => editar(b.dataset.beEditar));
+    on('[data-be-cancelar]', () => {
+      this.fechar();
+      this.redesenhar();
+    });
+    on('[data-be-excluidos]', () => {
+      this.verExcluidos = !this.verExcluidos;
+      this.fechar();
+      this.redesenhar();
+    });
+    on('[data-be-salvar]', async (b) => {
+      const key = b.dataset.beSalvar;
+      const { rec, erro } = this._ler(nome, b.closest('tr'), key);
+      if (erro) {
+        this.showToast(erro, 'error');
+        return;
+      }
+      if (nome === 'frases') {
+        const f = { ...rec, descSimples: rec.frase };
+        if (key === '+') config.frases.push(f);
+        else config.frases[Number(key)] = f;
+      } else config.baseEdits = salvarNaBase(config.baseEdits, nome, key === '+' ? '' : key, rec, newId());
+      await gravar(key === '+' ? 'Adicionado e lote recalculado.' : 'Alteração salva e lote recalculado.');
+    });
+    on('[data-be-excluir]', async (b) => {
+      const key = b.dataset.beExcluir;
+      const r = this.linhas(nome).find((x) => x._key === key);
+      if (!r) return;
+      const some = nome === 'frases' || r._origem === 'novo';
+      const texto = r.desc || r.frase || r.estab;
+      if (!window.confirm(`Excluir ${def.um} "${texto}"?${some ? '' : '\n\nDá para restaurar depois em "Ver excluídos".'}`)) return;
+      if (nome === 'frases') config.frases.splice(Number(key), 1);
+      else config.baseEdits = excluirDaBase(config.baseEdits, nome, key);
+      await gravar('Excluído e lote recalculado.');
+    });
+    on('[data-be-restaurar]', async (b) => {
+      config.baseEdits = restaurarNaBase(config.baseEdits, nome, b.dataset.beRestaurar);
+      await gravar('Voltou ao original.');
+    });
+  }
+}
+
+return { BASES_EDITAVEIS, BasesEditor };
+})();
+
 // === src/ui/adminModal.js ===
 const { AdminModalController } = (() => {
 
@@ -7412,6 +8687,9 @@ function esc(val) {
     onResetConfig,
     showToast,
     getTotvsDescByCbs,
+    getBaseOriginal,
+    previaRegra,
+    contarRegras,
     cloud
   }) {
     this.backdropEl = backdropEl;
@@ -7427,6 +8705,9 @@ function esc(val) {
     this.showToast = showToast;
     this.cloud = cloud || null;
     this.getTotvsDescByCbs = getTotvsDescByCbs || null;
+
+    this.regrasTab = new RegrasTab({ getConfig, getMotiveResolver, onConfigChanged, showToast, previaRegra, contarRegras });
+    this.basesEditor = new BasesEditor({ getConfig, getBaseOriginal, onConfigChanged, showToast, redesenhar: () => this.render() });
 
     this.activeTab = 'motives';
     this.prefillDePara = null;
@@ -7482,15 +8763,19 @@ function esc(val) {
     });
     const titles = {
       motives: 'Motivos por cliente',
+      regras: 'Regras personalizadas',
+      parametros: 'Parâmetros do cálculo',
       rules: 'Prazos e feriados',
       depara: 'Vínculos de itens e frases',
       bases: 'Atualizar bases e backup',
-      explorer: 'Consultar bases',
+      explorer: 'Consultar e editar bases',
       cloud: 'Nuvem (equipe)'
     };
     if (this.titleEl) this.titleEl.textContent = titles[this.activeTab] || 'Configurações';
 
     if (this.activeTab === 'motives') this._renderMotivesTab();
+    else if (this.activeTab === 'regras') this.regrasTab.render(this.bodyEl);
+    else if (this.activeTab === 'parametros') renderParametrosTab(this.bodyEl, this);
     else if (this.activeTab === 'rules') this._renderRulesTab();
     else if (this.activeTab === 'depara') this._renderDeParaFrasesTab();
     else if (this.activeTab === 'bases') this._renderBasesBackupTab();
@@ -7662,12 +8947,7 @@ function esc(val) {
     const estabEntries = Object.entries(rules.byEstab || {});
 
     this.bodyEl.innerHTML = `
-      <div style="border:1px solid var(--border-soft);padding:12px;border-radius:8px;background:var(--surface-alt);">
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">
-          <input type="checkbox" id="chk-legacy-exc" ${rules.enableLegacyExceptions !== false ? 'checked' : ''} />
-          Manter as regras antigas da planilha (Santa Helena: +2 dias úteis no prazo; Santa Joana: texto curto quando a OC está fora do leadtime)
-        </label>
-      </div>
+      ${this._excecoesHtml(config)}
 
       ${this._prazosUfHtml(config)}
 
@@ -7713,7 +8993,7 @@ function esc(val) {
             <tbody>
               ${
                 clientEntries.length + estabEntries.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma regra customizada além das legadas.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma exceção cadastrada aqui.</td></tr>'
                   : [
                       ...clientEntries.map(([k, v]) => `<tr><td>Cód. Cliente</td><td class="mono">${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="client:${esc(k)}">Remover</button></td></tr>`),
                       ...estabEntries.map(([k, v]) => `<tr><td>Estab.</td><td>${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="estab:${esc(k)}">Remover</button></td></tr>`)
@@ -7738,12 +9018,7 @@ function esc(val) {
 
     this._bindPrazosUf(config);
 
-    this.bodyEl.querySelector('#chk-legacy-exc').addEventListener('change', async (e) => {
-      config.clientRules = config.clientRules || { enableLegacyExceptions: true, byClient: {}, byEstab: {} };
-      config.clientRules.enableLegacyExceptions = e.target.checked;
-      await this.onConfigChanged(config, true);
-      this.showToast('Configuração de exceções legadas atualizada.');
-    });
+    this._bindExcecoes(config);
 
     this.bodyEl.querySelector('#form-add-rule').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -7796,6 +9071,78 @@ function esc(val) {
         await this.onConfigChanged(config, true);
         this.render();
       });
+    });
+  }
+
+  /** Exceções por trecho do nome do estabelecimento (as que vieram da planilha antiga e as novas). */
+  _excecoesHtml(config) {
+    const lista = getParametros(config).excecoesEstab;
+    const mudou = JSON.stringify(lista) !== JSON.stringify(DEFAULT_PARAMETROS.excecoesEstab);
+    return `
+      <div>
+        <strong>Exceções pelo nome do estabelecimento</strong>
+        <div class="sub-line">Vale para todo estabelecimento cujo nome contém o texto. As primeiras vieram da planilha antiga.</div>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;">
+          <input type="checkbox" id="chk-legacy-exc" ${config.clientRules?.enableLegacyExceptions !== false ? 'checked' : ''} /> Usar estas exceções
+        </label>
+        <table class="triage-table">
+          <thead><tr><th>Nome contém</th><th>Somar dias úteis</th><th>Texto curto fora do leadtime</th><th></th></tr></thead>
+          <tbody>
+            ${lista.map((x, i) => `<tr>
+              <td><input class="cell-input" data-exc="${i}:contem" value="${esc(x.contem)}" aria-label="Nome contém" /></td>
+              <td><input class="cell-input mono" type="number" min="-30" max="60" data-exc="${i}:extraSla" value="${esc(x.extraSla || 0)}" aria-label="Somar dias úteis" style="width:80px;" /></td>
+              <td><input type="checkbox" data-exc="${i}:textoCurto" ${x.textoCurto ? 'checked' : ''} aria-label="Texto curto" /></td>
+              <td><button type="button" class="btn btn-xs btn-danger-ghost" data-exc-del="${i}">Remover</button></td></tr>`).join('')
+              || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Nenhuma exceção.</td></tr>'}
+          </tbody>
+        </table>
+        <form id="form-exc" class="combo-row" style="margin-top:8px;max-width:420px;">
+          <input name="contem" class="cell-input" required placeholder="Parte do nome. Ex.: santa helena" aria-label="Parte do nome do estabelecimento" />
+          <button type="submit" class="btn">+ Exceção</button>
+          ${mudou ? '<button type="button" class="btn btn-ghost" data-exc-padrao>Voltar ao padrão</button>' : ''}
+        </form>
+      </div>`;
+  }
+
+  _bindExcecoes(config) {
+    const salvar = async (lista, msg) => {
+      const { excecoesEstab, ...resto } = config.parametros || {};
+      config.parametros = lista ? { ...resto, excecoesEstab: lista } : resto;
+      await this.onConfigChanged(config, true);
+      this.showToast(msg, 'success');
+      this.render();
+    };
+    const lista = getParametros(config).excecoesEstab;
+    this.bodyEl.querySelector('#chk-legacy-exc').addEventListener('change', async (e) => {
+      config.clientRules = config.clientRules || { byClient: {}, byEstab: {} };
+      config.clientRules.enableLegacyExceptions = e.target.checked;
+      await this.onConfigChanged(config, true);
+      this.showToast(e.target.checked ? 'Exceções ligadas.' : 'Exceções desligadas.', 'success');
+    });
+    this.bodyEl.querySelectorAll('[data-exc]').forEach((el) => {
+      el.addEventListener('change', async () => {
+        const [i, k] = el.dataset.exc.split(':');
+        const v = k === 'textoCurto' ? el.checked : k === 'extraSla' ? Number(el.value) : el.value.trim();
+        if (k === 'contem' && !v) {
+          this.showToast('Escreva parte do nome ou remova a exceção.', 'error');
+          return;
+        }
+        if (k === 'extraSla' && (!Number.isInteger(v) || v < -30 || v > 60)) {
+          this.showToast('Somar dias: use um número inteiro de -30 a 60.', 'error');
+          return;
+        }
+        await salvar(lista.map((x, j) => (j === Number(i) ? { ...x, [k]: v } : x)), 'Exceção salva e lote recalculado.');
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-exc-del]').forEach((b) => {
+      b.addEventListener('click', () => salvar(lista.filter((_, j) => j !== Number(b.dataset.excDel)), 'Exceção removida.'));
+    });
+    this.bodyEl.querySelector('[data-exc-padrao]')?.addEventListener('click', () => salvar(null, 'Exceções de volta ao padrão.'));
+    this.bodyEl.querySelector('#form-exc').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const contem = String(new FormData(e.target).get('contem') || '').trim();
+      if (!contem) return;
+      await salvar([...lista, { contem, extraSla: 0, textoCurto: false }], 'Exceção incluída: ajuste os dias ou o texto na tabela.');
     });
   }
 
@@ -8492,7 +9839,7 @@ function esc(val) {
 
     this.bodyEl.querySelector('#btn-reset-seed').addEventListener('click', async () => {
       const ok = window.confirm(
-        'Restaurar os dados de fábrica apaga De-Paras customizados, frases, revisões de motivos, regras de prazo e feriados salvos neste navegador.\n\nRecomendado: exporte um Backup JSON antes.\n\nContinuar?'
+        'Restaurar os dados de fábrica apaga De-Paras customizados, frases, revisões de motivos, regras personalizadas, parâmetros, edições das bases, prazos e feriados salvos neste navegador.\n\nRecomendado: exporte um Backup JSON antes.\n\nContinuar?'
       );
       if (!ok) return;
       await this.onResetConfig();
@@ -8520,9 +9867,8 @@ function esc(val) {
     const conflictCount = [...multInfo.values()].filter((i) => i.conflict).length;
     const hiddenCount = baseItems.length - visibleBase.length;
 
-    const motivos = config.motivos || [];
-    const hospitais = config.hospitais || [];
-    const frases = config.frases || [];
+    const base = BASES_EDITAVEIS[this.explorerSubTab] ? this.explorerSubTab : null;
+    const motivos = this.basesEditor.linhas('motivos');
 
     const clientMap = new Map();
     for (const m of motivos) {
@@ -8535,6 +9881,8 @@ function esc(val) {
     let rows = [];
     let columnsHtml = '';
     let renderRowHtml = () => '';
+    let barraHtml = '';
+    let novaLinhaHtml = '';
 
     if (this.explorerSubTab === 'itens') {
       const f = this.explorerItemFilter;
@@ -8595,46 +9943,11 @@ function esc(val) {
             </td>
           </tr>`;
       };
-    } else if (this.explorerSubTab === 'motivos') {
-      rows = motivos.filter((m) => {
-        if (this.explorerClientFilter && m.codCliente !== this.explorerClientFilter) return false;
-        if (!q) return true;
-        return `${m.codCliente} ${m.cliente} ${m.codigo} ${m.desc}`.toLowerCase().includes(q);
-      });
-      columnsHtml = '<th>Cód. Cliente</th><th>Cliente</th><th>Código GTplan</th><th>Descrição do Motivo no Portal</th>';
-      renderRowHtml = (m) => `
-        <tr>
-          <td class="mono"><span class="chip chip-neutral">${esc(m.codCliente)}</span></td>
-          <td>${esc(m.cliente)}</td>
-          <td class="mono"><strong>${esc(m.codigo)}</strong></td>
-          <td>${esc(m.desc)}</td>
-        </tr>`;
-    } else if (this.explorerSubTab === 'hospitais') {
-      rows = hospitais.filter((h) => {
-        if (!q) return true;
-        return `${h.estab} ${h.nome} ${h.codCliente} ${h.loja} ${h.uf}`.toLowerCase().includes(q);
-      });
-      columnsHtml = '<th>Estabelecimento (Estab.)</th><th>Nome / Razão</th><th>Cliente | Loja TOTVS</th><th>UF</th><th>SLA (dias úteis)</th>';
-      renderRowHtml = (h) => `
-        <tr>
-          <td><strong>${esc(h.estab)}</strong></td>
-          <td>${esc(h.nome)}</td>
-          <td class="mono">${esc(h.codCliente)} | ${esc(h.loja)}</td>
-          <td class="mono">${esc(h.uf)}</td>
-          <td class="mono"><strong>${esc(h.sla)}</strong></td>
-        </tr>`;
     } else {
-      rows = [
-        ...frases.map((f) => ({ tipo: 'Frase Padrão', texto: f.frase, slug: f.slug || '(livre)' })),
-        ...(config.motiveSlugMap || []).map((m) => ({ tipo: 'Mapa Parametros', texto: m.desc, slug: m.slug }))
-      ].filter((r) => !q || `${r.tipo} ${r.texto} ${r.slug}`.toLowerCase().includes(q));
-      columnsHtml = '<th>Tipo</th><th>Descrição / Frase</th><th>Intenção (Slug)</th>';
-      renderRowHtml = (r) => `
-        <tr>
-          <td><span class="chip ${r.tipo === 'Frase Padrão' ? 'chip-info' : 'chip-neutral'}">${esc(r.tipo)}</span></td>
-          <td>${esc(r.texto)}</td>
-          <td class="mono">${esc(r.slug)}</td>
-        </tr>`;
+      ({ rows, columnsHtml, renderRowHtml, barraHtml, novaLinhaHtml } = this.basesEditor.tabela(base, {
+        busca: q,
+        cliente: base === 'motivos' ? this.explorerClientFilter : ''
+      }));
     }
 
     const pageSize = 50;
@@ -8670,19 +9983,15 @@ function esc(val) {
           </div>`
         : '';
 
-    const ufSummary = this.explorerSubTab === 'hospitais'
-      ? '<div class="sub-line">Quem não está nesta lista usa o prazo do estado, em <strong>Prazos e feriados</strong>.</div>'
-      : '';
-
     this.bodyEl.innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
         <button type="button" class="btn btn-xs ${this.explorerSubTab === 'itens' ? 'btn-primary' : ''}" data-exp-sub="itens">Itens De-Para (${allItems.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'motivos' ? 'btn-primary' : ''}" data-exp-sub="motivos">Motivos por Cliente (${motivos.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'hospitais' ? 'btn-primary' : ''}" data-exp-sub="hospitais">Hospitais / Lojas (${hospitais.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'frases' ? 'btn-primary' : ''}" data-exp-sub="frases">Frases &amp; Mapeamentos (${frases.length + (config.motiveSlugMap?.length || 0)})</button>
+        ${Object.entries(BASES_EDITAVEIS)
+          .map(([k, d]) => `<button type="button" class="btn btn-xs ${base === k ? 'btn-primary' : ''}" data-exp-sub="${k}">${d.titulo} (${this.basesEditor.linhas(k).length})</button>`)
+          .join('')}
       </div>
 
-      ${ufSummary}
+      ${barraHtml}
       ${itemFilters}
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -8696,7 +10005,8 @@ function esc(val) {
           <thead><tr>${columnsHtml}</tr></thead>
           <tbody>
             ${
-              pageRows.length === 0
+              novaLinhaHtml}${
+              pageRows.length === 0 && !novaLinhaHtml
                 ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
@@ -8811,10 +10121,13 @@ function esc(val) {
     });
 
     this._bindMultEditing(config, saveAndRender);
+    if (base) this.basesEditor.ligar(this.bodyEl, base);
 
     this.bodyEl.querySelectorAll('[data-exp-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.explorerSubTab = btn.dataset.expSub;
+        this.basesEditor.fechar();
+        this.basesEditor.verExcluidos = false;
         this.editingDeParaKey = null;
         this.editingMultCbs = null;
         this.explorerPage = 1;
@@ -8981,11 +10294,20 @@ function showToast(msg, type = 'info') {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), type === 'error' ? 7000 : 3600);
 }
 
+/** Base como veio (de fábrica ou importada), sem as edições da equipe. */
+function baseOriginal(nome) {
+  const lista = state.config?.[nome] || [];
+  return nome === 'motiveSlugMap' ? [...lista, ...DEFAULT_SLUG_MAP] : lista;
+}
+
 function rebuildIndexes() {
   const cfg = state.config;
+  const base = (nome) => listarBase(nome, baseOriginal(nome), cfg.baseEdits);
   state.motiveResolver = new MotiveResolver({
-    motivos: cfg.motivos,
-    motiveSlugMap: cfg.motiveSlugMap,
+    motivos: base('motivos'),
+    motiveSlugMap: base('motiveSlugMap'),
+    mapaPadrao: [], // já está no mapa acima, onde pode ser editado
+    parametros: getParametros(cfg),
     overrides: cfg.motiveOverrides || {}
   });
   state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara, {
@@ -8994,7 +10316,60 @@ function rebuildIndexes() {
     // descrições do TOTVS: múltiplo "(N)" para CBS que não estão na planilha
     totvsDescByCbs: state.totvsIdx?.descByProduto || null
   });
-  state.hospitalIdx = buildHospitalIndex(cfg.hospitais, cfg.clientRules);
+  state.hospitalIdx = buildHospitalIndex(base('hospitais'), cfg.clientRules);
+}
+
+function calcularLinhas(regras = state.config.regras || []) {
+  return processFollowUpBatch(state.csvParsed.rows, {
+    totvsIdx: state.totvsIdx,
+    deParaIdx: state.deParaIdx,
+    hospitalIdx: state.hospitalIdx,
+    motiveResolver: state.motiveResolver,
+    holidays: new Set(state.config.holidays || []),
+    clientRules: state.config.clientRules || {},
+    prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF }, // backup antigo pode não ter a tabela ou algum campo
+    regras,
+    parametros: getParametros(state.config)
+  });
+}
+
+/** O que a regra `id` muda nas linhas carregadas, dentro da lista de regras informada. Nada é salvo. */
+function previaRegra(regras, id) {
+  if (!state.csvParsed) return null;
+  const ligadas = regras.map((r) => (r.id === id ? { ...r, ativa: true } : r));
+  const antes = calcularLinhas(regras.filter((r) => r.id !== id));
+  const depois = calcularLinhas(ligadas);
+  const sozinha = calcularLinhas(ligadas.filter((r) => r.id === id));
+  const usou = (r) => r.meta.regras.some((x) => x.id === id);
+  const editadas = new Set(state.processedRows.filter((r) => r.meta.editedByUser).map((r) => r.rowIndex));
+  const resumo = ({ output, meta }) => {
+    const codigo = output['Motivo'];
+    const desc = codigo && state.motiveResolver.findByCodeOrDesc(meta.codCliente, codigo)?.desc;
+    return { motivo: desc ? `${codigo} — ${desc}` : codigo, obs: output['Observação'], prev: output['Nova Prev. Entrega'] };
+  };
+  const afetadas = depois.map((r, i) => i).filter((i) => usou(depois[i]));
+  return {
+    total: depois.length,
+    afetadas: afetadas.length,
+    acima: sozinha.filter((r, i) => usou(r) && !usou(depois[i])).length,
+    editadas: afetadas.filter((i) => editadas.has(depois[i].rowIndex)).length,
+    semMotivo: afetadas.filter((i) => depois[i].meta.needsMotivo && depois[i].meta.regras.some((x) => x.id === id && x.fez.includes('motivo'))).length,
+    exemplos: afetadas.slice(0, 8).map((i) => ({
+      linha: depois[i].rowIndex,
+      item: `${depois[i].raw['Cód. Item']} ${depois[i].raw['Desc. Item']}`,
+      cliente: `${depois[i].meta.codCliente} — ${depois[i].meta.cliente}`,
+      antes: resumo(antes[i]),
+      depois: resumo(depois[i])
+    }))
+  };
+}
+
+function contarRegras() {
+  const porId = new Map();
+  for (const r of state.processedRows) {
+    for (const x of r.meta.regras || []) porId.set(x.id, (porId.get(x.id) || 0) + 1);
+  }
+  return { total: state.processedRows.length, porId };
 }
 
 function reprocessRows({ preserveEdited = true, silent = false, keepPage = false } = {}) {
@@ -9012,15 +10387,7 @@ function reprocessRows({ preserveEdited = true, silent = false, keepPage = false
     }
   }
 
-  const fresh = processFollowUpBatch(state.csvParsed.rows, {
-    totvsIdx: state.totvsIdx,
-    deParaIdx: state.deParaIdx,
-    hospitalIdx: state.hospitalIdx,
-    motiveResolver: state.motiveResolver,
-    holidays: new Set(state.config.holidays || []),
-    clientRules: state.config.clientRules || {},
-    prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF } // backup antigo pode não ter a tabela ou algum campo
-  });
+  const fresh = calcularLinhas();
 
   state.processedRows = fresh.map((row) => previousEdited.get(row.rowIndex) || row);
   const elapsed = Math.round(performance.now() - t0);
@@ -9147,6 +10514,8 @@ function getFilteredRows() {
         out['Motivo'],
         m.cliente,
         m.estab,
+        m.foraPortfolio ? 'fora do portfólio fora do portfolio' : '',
+        ...(m.regras || []).map((x) => x.nome),
         m.logistica?.status,
         m.logistica?.situacao,
         m.logistica?.transportadora,
@@ -9181,6 +10550,7 @@ const tableCtrl = new TriageTableController({
   getMotiveResolver: () => state.motiveResolver,
   getEmptyContext: () => ({ hasCsv: Boolean(state.csvParsed), hasFilters: hasActiveFilters() }),
   onClearFilters: clearFilters,
+  getCodigoForaPortfolio: () => getParametros(state.config).codigosForaPortfolio[0] || '',
   onRowUpdated: (_, { skipFullRender }) => {
     renderKpis();
     if (!skipFullRender) {
@@ -9192,11 +10562,19 @@ const tableCtrl = new TriageTableController({
   onLinkCbs: async ({ codCliente, codItem, descItem, codes, mult }) => {
     const cfg = state.config;
     const list = cfg.customDePara || (cfg.customDePara = []);
+    const agora = new Date().toISOString();
+    const fora = new Set(getParametros(cfg).codigosForaPortfolio);
     let added = 0;
     for (const codCBS of codes) {
-      const dup = list.some((d) => d.codItem === codItem && d.codCBS === codCBS && (d.codCliente || '') === codCliente);
-      if (dup) continue;
-      list.push({ id: newId(), codCliente, codItem, descItem, codCBS, mult, createdAt: new Date().toISOString() });
+      const doItem = list.filter((d) => d.codItem === codItem);
+      const dup = doItem.find((d) => d.codCBS === codCBS && (d.codCliente || '') === codCliente);
+      if (dup) {
+        // Item que saiu do portfólio e voltou (ou o contrário): o vínculo antigo volta a ser o mais recente
+        if (!doItem.some((d) => fora.has(d.codCBS) !== fora.has(codCBS))) continue;
+        // (recriado com outro id: na nuvem a data é a de quando o registro entrou)
+        list.splice(list.indexOf(dup), 1);
+      }
+      list.push({ id: newId(), codCliente, codItem, descItem, codCBS, mult: mult ?? dup?.mult ?? null, createdAt: agora });
       added++;
     }
     if (!added) {
@@ -9209,13 +10587,17 @@ const tableCtrl = new TriageTableController({
     reprocessRows({ preserveEdited: true, silent: true, keepPage: true });
     const gained = state.processedRows.filter((r) => r.meta.hasTotvs).length - before;
     // Múltiplo é do CBS: se o digitado diverge do que vale para o código, avisa (não troca em silêncio)
+    if (codes.every((c) => fora.has(c))) {
+      showToast(`Item ${codItem} marcado como fora do portfólio. Se ele entrar em linha, é só vincular o novo código CBS.`, 'success');
+      return;
+    }
     const kept = mult
       ? codes
           .map((c) => ({ c, info: state.deParaIdx.multByCbs.get(c) }))
           .filter(({ info }) => info?.mult && info.mult !== mult)
       : [];
     const multNote = kept.length
-      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar bases.`
+      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar e editar bases.`
       : '';
     showToast(
       `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}${multNote}`,
@@ -9319,6 +10701,9 @@ const adminModal = new AdminModalController({
     }
   },
   getTotvsDescByCbs: () => state.totvsIdx?.descByProduto || null,
+  getBaseOriginal: baseOriginal,
+  previaRegra,
+  contarRegras,
   showToast
 });
 
@@ -9337,7 +10722,7 @@ const KPI_GROUPS = [
       { key: 'missing_depara', label: 'Sem De-Para', cls: 'danger', help: 'Item do GTplan sem código CBS correspondente. Use "Vincular CBS" na linha.' },
       { key: 'missing_motive', label: 'Sem Motivo', cls: 'warn', help: 'O motor não conseguiu decidir um motivo. Escolha um na coluna Motivo.' },
       { key: 'review_motive', label: 'Motivo p/ revisar', cls: 'info', help: 'Motivo sugerido automaticamente ou ambíguo para o cliente. Confira antes de exportar.' },
-      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima de 3% ou item Spot (fora de contrato).' },
+      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima da tolerância ou item Spot (fora de contrato).' },
       { key: 'ocorrencias', label: 'Ocorrências', cls: 'warn', help: 'Recusa, devolução, entrega com ressalva, faturamento parcial, saldo eliminado no TOTVS, atraso na transportadora ou rastreio parado. Vem da aba Bimestre.' }
     ]
   }
