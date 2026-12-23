@@ -3,7 +3,9 @@ import { IndexedDbRepository, newId, normalizeFrases } from './storage/repositor
 import { HAS_DEFAULT_CLOUD, HybridRepository, SupabaseClient, loadCloudConfig, saveCloudConfig } from './storage/cloudRepository.js';
 import { buildGtplanCsvBatches, parseGtplanCsv } from './core/csv.js';
 import { readWorkbookSheets } from './core/xlsxReader.js';
-import { MotiveResolver } from './core/motiveResolver.js';
+import { DEFAULT_SLUG_MAP, MotiveResolver } from './core/motiveResolver.js';
+import { listarBase } from './core/baseEdits.js';
+import { getParametros } from './core/parametros.js';
 import {
   TOTVS_SHEET_NAMES,
   buildDeParaIndex,
@@ -139,11 +141,20 @@ function showToast(msg, type = 'info') {
   toastTimer = setTimeout(() => toastEl.classList.add('hidden'), type === 'error' ? 7000 : 3600);
 }
 
+/** Base como veio (de fábrica ou importada), sem as edições da equipe. */
+function baseOriginal(nome) {
+  const lista = state.config?.[nome] || [];
+  return nome === 'motiveSlugMap' ? [...lista, ...DEFAULT_SLUG_MAP] : lista;
+}
+
 function rebuildIndexes() {
   const cfg = state.config;
+  const base = (nome) => listarBase(nome, baseOriginal(nome), cfg.baseEdits);
   state.motiveResolver = new MotiveResolver({
-    motivos: cfg.motivos,
-    motiveSlugMap: cfg.motiveSlugMap,
+    motivos: base('motivos'),
+    motiveSlugMap: base('motiveSlugMap'),
+    mapaPadrao: [], // já está no mapa acima, onde pode ser editado
+    parametros: getParametros(cfg),
     overrides: cfg.motiveOverrides || {}
   });
   state.deParaIdx = buildDeParaIndex(cfg.todasBases, cfg.customDePara, {
@@ -152,7 +163,60 @@ function rebuildIndexes() {
     // descrições do TOTVS: múltiplo "(N)" para CBS que não estão na planilha
     totvsDescByCbs: state.totvsIdx?.descByProduto || null
   });
-  state.hospitalIdx = buildHospitalIndex(cfg.hospitais, cfg.clientRules);
+  state.hospitalIdx = buildHospitalIndex(base('hospitais'), cfg.clientRules);
+}
+
+function calcularLinhas(regras = state.config.regras || []) {
+  return processFollowUpBatch(state.csvParsed.rows, {
+    totvsIdx: state.totvsIdx,
+    deParaIdx: state.deParaIdx,
+    hospitalIdx: state.hospitalIdx,
+    motiveResolver: state.motiveResolver,
+    holidays: new Set(state.config.holidays || []),
+    clientRules: state.config.clientRules || {},
+    prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF }, // backup antigo pode não ter a tabela ou algum campo
+    regras,
+    parametros: getParametros(state.config)
+  });
+}
+
+/** O que a regra `id` muda nas linhas carregadas, dentro da lista de regras informada. Nada é salvo. */
+function previaRegra(regras, id) {
+  if (!state.csvParsed) return null;
+  const ligadas = regras.map((r) => (r.id === id ? { ...r, ativa: true } : r));
+  const antes = calcularLinhas(regras.filter((r) => r.id !== id));
+  const depois = calcularLinhas(ligadas);
+  const sozinha = calcularLinhas(ligadas.filter((r) => r.id === id));
+  const usou = (r) => r.meta.regras.some((x) => x.id === id);
+  const editadas = new Set(state.processedRows.filter((r) => r.meta.editedByUser).map((r) => r.rowIndex));
+  const resumo = ({ output, meta }) => {
+    const codigo = output['Motivo'];
+    const desc = codigo && state.motiveResolver.findByCodeOrDesc(meta.codCliente, codigo)?.desc;
+    return { motivo: desc ? `${codigo} — ${desc}` : codigo, obs: output['Observação'], prev: output['Nova Prev. Entrega'] };
+  };
+  const afetadas = depois.map((r, i) => i).filter((i) => usou(depois[i]));
+  return {
+    total: depois.length,
+    afetadas: afetadas.length,
+    acima: sozinha.filter((r, i) => usou(r) && !usou(depois[i])).length,
+    editadas: afetadas.filter((i) => editadas.has(depois[i].rowIndex)).length,
+    semMotivo: afetadas.filter((i) => depois[i].meta.needsMotivo && depois[i].meta.regras.some((x) => x.id === id && x.fez.includes('motivo'))).length,
+    exemplos: afetadas.slice(0, 8).map((i) => ({
+      linha: depois[i].rowIndex,
+      item: `${depois[i].raw['Cód. Item']} ${depois[i].raw['Desc. Item']}`,
+      cliente: `${depois[i].meta.codCliente} — ${depois[i].meta.cliente}`,
+      antes: resumo(antes[i]),
+      depois: resumo(depois[i])
+    }))
+  };
+}
+
+function contarRegras() {
+  const porId = new Map();
+  for (const r of state.processedRows) {
+    for (const x of r.meta.regras || []) porId.set(x.id, (porId.get(x.id) || 0) + 1);
+  }
+  return { total: state.processedRows.length, porId };
 }
 
 function reprocessRows({ preserveEdited = true, silent = false, keepPage = false } = {}) {
@@ -170,15 +234,7 @@ function reprocessRows({ preserveEdited = true, silent = false, keepPage = false
     }
   }
 
-  const fresh = processFollowUpBatch(state.csvParsed.rows, {
-    totvsIdx: state.totvsIdx,
-    deParaIdx: state.deParaIdx,
-    hospitalIdx: state.hospitalIdx,
-    motiveResolver: state.motiveResolver,
-    holidays: new Set(state.config.holidays || []),
-    clientRules: state.config.clientRules || {},
-    prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF } // backup antigo pode não ter a tabela ou algum campo
-  });
+  const fresh = calcularLinhas();
 
   state.processedRows = fresh.map((row) => previousEdited.get(row.rowIndex) || row);
   const elapsed = Math.round(performance.now() - t0);
@@ -305,6 +361,8 @@ function getFilteredRows() {
         out['Motivo'],
         m.cliente,
         m.estab,
+        m.foraPortfolio ? 'fora do portfólio fora do portfolio' : '',
+        ...(m.regras || []).map((x) => x.nome),
         m.logistica?.status,
         m.logistica?.situacao,
         m.logistica?.transportadora,
@@ -339,6 +397,7 @@ const tableCtrl = new TriageTableController({
   getMotiveResolver: () => state.motiveResolver,
   getEmptyContext: () => ({ hasCsv: Boolean(state.csvParsed), hasFilters: hasActiveFilters() }),
   onClearFilters: clearFilters,
+  getCodigoForaPortfolio: () => getParametros(state.config).codigosForaPortfolio[0] || '',
   onRowUpdated: (_, { skipFullRender }) => {
     renderKpis();
     if (!skipFullRender) {
@@ -350,11 +409,19 @@ const tableCtrl = new TriageTableController({
   onLinkCbs: async ({ codCliente, codItem, descItem, codes, mult }) => {
     const cfg = state.config;
     const list = cfg.customDePara || (cfg.customDePara = []);
+    const agora = new Date().toISOString();
+    const fora = new Set(getParametros(cfg).codigosForaPortfolio);
     let added = 0;
     for (const codCBS of codes) {
-      const dup = list.some((d) => d.codItem === codItem && d.codCBS === codCBS && (d.codCliente || '') === codCliente);
-      if (dup) continue;
-      list.push({ id: newId(), codCliente, codItem, descItem, codCBS, mult, createdAt: new Date().toISOString() });
+      const doItem = list.filter((d) => d.codItem === codItem);
+      const dup = doItem.find((d) => d.codCBS === codCBS && (d.codCliente || '') === codCliente);
+      if (dup) {
+        // Item que saiu do portfólio e voltou (ou o contrário): o vínculo antigo volta a ser o mais recente
+        if (!doItem.some((d) => fora.has(d.codCBS) !== fora.has(codCBS))) continue;
+        // (recriado com outro id: na nuvem a data é a de quando o registro entrou)
+        list.splice(list.indexOf(dup), 1);
+      }
+      list.push({ id: newId(), codCliente, codItem, descItem, codCBS, mult: mult ?? dup?.mult ?? null, createdAt: agora });
       added++;
     }
     if (!added) {
@@ -367,13 +434,17 @@ const tableCtrl = new TriageTableController({
     reprocessRows({ preserveEdited: true, silent: true, keepPage: true });
     const gained = state.processedRows.filter((r) => r.meta.hasTotvs).length - before;
     // Múltiplo é do CBS: se o digitado diverge do que vale para o código, avisa (não troca em silêncio)
+    if (codes.every((c) => fora.has(c))) {
+      showToast(`Item ${codItem} marcado como fora do portfólio. Se ele entrar em linha, é só vincular o novo código CBS.`, 'success');
+      return;
+    }
     const kept = mult
       ? codes
           .map((c) => ({ c, info: state.deParaIdx.multByCbs.get(c) }))
           .filter(({ info }) => info?.mult && info.mult !== mult)
       : [];
     const multNote = kept.length
-      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar bases.`
+      ? ` Atenção: ${kept.map(({ c, info }) => `${c} segue com múltiplo ${info.mult}`).join(', ')} (definido pela base). Para mudar, use Consultar e editar bases.`
       : '';
     showToast(
       `Vinculado ${codItem} → ${codes.join(', ')}.${gained > 0 ? ` ${gained} linha(s) agora encontradas no TOTVS.` : ' Nenhuma linha nova cruzou com o TOTVS ainda.'}${multNote}`,
@@ -477,6 +548,9 @@ const adminModal = new AdminModalController({
     }
   },
   getTotvsDescByCbs: () => state.totvsIdx?.descByProduto || null,
+  getBaseOriginal: baseOriginal,
+  previaRegra,
+  contarRegras,
   showToast
 });
 
@@ -495,7 +569,7 @@ const KPI_GROUPS = [
       { key: 'missing_depara', label: 'Sem De-Para', cls: 'danger', help: 'Item do GTplan sem código CBS correspondente. Use "Vincular CBS" na linha.' },
       { key: 'missing_motive', label: 'Sem Motivo', cls: 'warn', help: 'O motor não conseguiu decidir um motivo. Escolha um na coluna Motivo.' },
       { key: 'review_motive', label: 'Motivo p/ revisar', cls: 'info', help: 'Motivo sugerido automaticamente ou ambíguo para o cliente. Confira antes de exportar.' },
-      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima de 3% ou item Spot (fora de contrato).' },
+      { key: 'divergences', label: 'Divergências', cls: 'warn', help: 'Caixaria (quantidade não múltipla), valor acima da tolerância ou item Spot (fora de contrato).' },
       { key: 'ocorrencias', label: 'Ocorrências', cls: 'warn', help: 'Recusa, devolução, entrega com ressalva, faturamento parcial, saldo eliminado no TOTVS, atraso na transportadora ou rastreio parado. Vem da aba Bimestre.' }
     ]
   }

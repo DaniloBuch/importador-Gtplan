@@ -7,6 +7,10 @@ import { buildDeParaExport } from '../core/deparaExport.js';
 import { buildXlsx } from '../core/xlsxWriter.js';
 import { DEFAULT_PRAZOS_UF, UFS, parseDias, parseDiasFaturar, parsePrazosSheets } from '../core/prazosUf.js';
 import { newId } from '../storage/repository.js';
+import { DEFAULT_PARAMETROS, getParametros } from '../core/parametros.js';
+import { BASES_EDITAVEIS, BasesEditor } from './basesEditor.js';
+import { renderParametrosTab } from './parametrosTab.js';
+import { RegrasTab } from './regrasTab.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -31,6 +35,9 @@ export class AdminModalController {
     onResetConfig,
     showToast,
     getTotvsDescByCbs,
+    getBaseOriginal,
+    previaRegra,
+    contarRegras,
     cloud
   }) {
     this.backdropEl = backdropEl;
@@ -46,6 +53,9 @@ export class AdminModalController {
     this.showToast = showToast;
     this.cloud = cloud || null;
     this.getTotvsDescByCbs = getTotvsDescByCbs || null;
+
+    this.regrasTab = new RegrasTab({ getConfig, getMotiveResolver, onConfigChanged, showToast, previaRegra, contarRegras });
+    this.basesEditor = new BasesEditor({ getConfig, getBaseOriginal, onConfigChanged, showToast, redesenhar: () => this.render() });
 
     this.activeTab = 'motives';
     this.prefillDePara = null;
@@ -101,15 +111,19 @@ export class AdminModalController {
     });
     const titles = {
       motives: 'Motivos por cliente',
+      regras: 'Regras personalizadas',
+      parametros: 'Parâmetros do cálculo',
       rules: 'Prazos e feriados',
       depara: 'Vínculos de itens e frases',
       bases: 'Atualizar bases e backup',
-      explorer: 'Consultar bases',
+      explorer: 'Consultar e editar bases',
       cloud: 'Nuvem (equipe)'
     };
     if (this.titleEl) this.titleEl.textContent = titles[this.activeTab] || 'Configurações';
 
     if (this.activeTab === 'motives') this._renderMotivesTab();
+    else if (this.activeTab === 'regras') this.regrasTab.render(this.bodyEl);
+    else if (this.activeTab === 'parametros') renderParametrosTab(this.bodyEl, this);
     else if (this.activeTab === 'rules') this._renderRulesTab();
     else if (this.activeTab === 'depara') this._renderDeParaFrasesTab();
     else if (this.activeTab === 'bases') this._renderBasesBackupTab();
@@ -281,12 +295,7 @@ export class AdminModalController {
     const estabEntries = Object.entries(rules.byEstab || {});
 
     this.bodyEl.innerHTML = `
-      <div style="border:1px solid var(--border-soft);padding:12px;border-radius:8px;background:var(--surface-alt);">
-        <label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">
-          <input type="checkbox" id="chk-legacy-exc" ${rules.enableLegacyExceptions !== false ? 'checked' : ''} />
-          Manter as regras antigas da planilha (Santa Helena: +2 dias úteis no prazo; Santa Joana: texto curto quando a OC está fora do leadtime)
-        </label>
-      </div>
+      ${this._excecoesHtml(config)}
 
       ${this._prazosUfHtml(config)}
 
@@ -332,7 +341,7 @@ export class AdminModalController {
             <tbody>
               ${
                 clientEntries.length + estabEntries.length === 0
-                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma regra customizada além das legadas.</td></tr>'
+                  ? '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhuma exceção cadastrada aqui.</td></tr>'
                   : [
                       ...clientEntries.map(([k, v]) => `<tr><td>Cód. Cliente</td><td class="mono">${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="client:${esc(k)}">Remover</button></td></tr>`),
                       ...estabEntries.map(([k, v]) => `<tr><td>Estab.</td><td>${esc(k)}</td><td>${v.slaOverride ?? '-'}</td><td>${v.extraSla ?? 0}</td><td>${v.shortForaLtObs === true ? 'Sim' : v.shortForaLtObs === false ? 'Não' : 'Padrão'}</td><td><button type="button" class="btn btn-xs" data-del-rule="estab:${esc(k)}">Remover</button></td></tr>`)
@@ -357,12 +366,7 @@ export class AdminModalController {
 
     this._bindPrazosUf(config);
 
-    this.bodyEl.querySelector('#chk-legacy-exc').addEventListener('change', async (e) => {
-      config.clientRules = config.clientRules || { enableLegacyExceptions: true, byClient: {}, byEstab: {} };
-      config.clientRules.enableLegacyExceptions = e.target.checked;
-      await this.onConfigChanged(config, true);
-      this.showToast('Configuração de exceções legadas atualizada.');
-    });
+    this._bindExcecoes(config);
 
     this.bodyEl.querySelector('#form-add-rule').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -415,6 +419,78 @@ export class AdminModalController {
         await this.onConfigChanged(config, true);
         this.render();
       });
+    });
+  }
+
+  /** Exceções por trecho do nome do estabelecimento (as que vieram da planilha antiga e as novas). */
+  _excecoesHtml(config) {
+    const lista = getParametros(config).excecoesEstab;
+    const mudou = JSON.stringify(lista) !== JSON.stringify(DEFAULT_PARAMETROS.excecoesEstab);
+    return `
+      <div>
+        <strong>Exceções pelo nome do estabelecimento</strong>
+        <div class="sub-line">Vale para todo estabelecimento cujo nome contém o texto. As primeiras vieram da planilha antiga.</div>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;">
+          <input type="checkbox" id="chk-legacy-exc" ${config.clientRules?.enableLegacyExceptions !== false ? 'checked' : ''} /> Usar estas exceções
+        </label>
+        <table class="triage-table">
+          <thead><tr><th>Nome contém</th><th>Somar dias úteis</th><th>Texto curto fora do leadtime</th><th></th></tr></thead>
+          <tbody>
+            ${lista.map((x, i) => `<tr>
+              <td><input class="cell-input" data-exc="${i}:contem" value="${esc(x.contem)}" aria-label="Nome contém" /></td>
+              <td><input class="cell-input mono" type="number" min="-30" max="60" data-exc="${i}:extraSla" value="${esc(x.extraSla || 0)}" aria-label="Somar dias úteis" style="width:80px;" /></td>
+              <td><input type="checkbox" data-exc="${i}:textoCurto" ${x.textoCurto ? 'checked' : ''} aria-label="Texto curto" /></td>
+              <td><button type="button" class="btn btn-xs btn-danger-ghost" data-exc-del="${i}">Remover</button></td></tr>`).join('')
+              || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Nenhuma exceção.</td></tr>'}
+          </tbody>
+        </table>
+        <form id="form-exc" class="combo-row" style="margin-top:8px;max-width:420px;">
+          <input name="contem" class="cell-input" required placeholder="Parte do nome. Ex.: santa helena" aria-label="Parte do nome do estabelecimento" />
+          <button type="submit" class="btn">+ Exceção</button>
+          ${mudou ? '<button type="button" class="btn btn-ghost" data-exc-padrao>Voltar ao padrão</button>' : ''}
+        </form>
+      </div>`;
+  }
+
+  _bindExcecoes(config) {
+    const salvar = async (lista, msg) => {
+      const { excecoesEstab, ...resto } = config.parametros || {};
+      config.parametros = lista ? { ...resto, excecoesEstab: lista } : resto;
+      await this.onConfigChanged(config, true);
+      this.showToast(msg, 'success');
+      this.render();
+    };
+    const lista = getParametros(config).excecoesEstab;
+    this.bodyEl.querySelector('#chk-legacy-exc').addEventListener('change', async (e) => {
+      config.clientRules = config.clientRules || { byClient: {}, byEstab: {} };
+      config.clientRules.enableLegacyExceptions = e.target.checked;
+      await this.onConfigChanged(config, true);
+      this.showToast(e.target.checked ? 'Exceções ligadas.' : 'Exceções desligadas.', 'success');
+    });
+    this.bodyEl.querySelectorAll('[data-exc]').forEach((el) => {
+      el.addEventListener('change', async () => {
+        const [i, k] = el.dataset.exc.split(':');
+        const v = k === 'textoCurto' ? el.checked : k === 'extraSla' ? Number(el.value) : el.value.trim();
+        if (k === 'contem' && !v) {
+          this.showToast('Escreva parte do nome ou remova a exceção.', 'error');
+          return;
+        }
+        if (k === 'extraSla' && (!Number.isInteger(v) || v < -30 || v > 60)) {
+          this.showToast('Somar dias: use um número inteiro de -30 a 60.', 'error');
+          return;
+        }
+        await salvar(lista.map((x, j) => (j === Number(i) ? { ...x, [k]: v } : x)), 'Exceção salva e lote recalculado.');
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-exc-del]').forEach((b) => {
+      b.addEventListener('click', () => salvar(lista.filter((_, j) => j !== Number(b.dataset.excDel)), 'Exceção removida.'));
+    });
+    this.bodyEl.querySelector('[data-exc-padrao]')?.addEventListener('click', () => salvar(null, 'Exceções de volta ao padrão.'));
+    this.bodyEl.querySelector('#form-exc').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const contem = String(new FormData(e.target).get('contem') || '').trim();
+      if (!contem) return;
+      await salvar([...lista, { contem, extraSla: 0, textoCurto: false }], 'Exceção incluída: ajuste os dias ou o texto na tabela.');
     });
   }
 
@@ -1111,7 +1187,7 @@ export class AdminModalController {
 
     this.bodyEl.querySelector('#btn-reset-seed').addEventListener('click', async () => {
       const ok = window.confirm(
-        'Restaurar os dados de fábrica apaga De-Paras customizados, frases, revisões de motivos, regras de prazo e feriados salvos neste navegador.\n\nRecomendado: exporte um Backup JSON antes.\n\nContinuar?'
+        'Restaurar os dados de fábrica apaga De-Paras customizados, frases, revisões de motivos, regras personalizadas, parâmetros, edições das bases, prazos e feriados salvos neste navegador.\n\nRecomendado: exporte um Backup JSON antes.\n\nContinuar?'
       );
       if (!ok) return;
       await this.onResetConfig();
@@ -1139,9 +1215,8 @@ export class AdminModalController {
     const conflictCount = [...multInfo.values()].filter((i) => i.conflict).length;
     const hiddenCount = baseItems.length - visibleBase.length;
 
-    const motivos = config.motivos || [];
-    const hospitais = config.hospitais || [];
-    const frases = config.frases || [];
+    const base = BASES_EDITAVEIS[this.explorerSubTab] ? this.explorerSubTab : null;
+    const motivos = this.basesEditor.linhas('motivos');
 
     const clientMap = new Map();
     for (const m of motivos) {
@@ -1154,6 +1229,8 @@ export class AdminModalController {
     let rows = [];
     let columnsHtml = '';
     let renderRowHtml = () => '';
+    let barraHtml = '';
+    let novaLinhaHtml = '';
 
     if (this.explorerSubTab === 'itens') {
       const f = this.explorerItemFilter;
@@ -1214,46 +1291,11 @@ export class AdminModalController {
             </td>
           </tr>`;
       };
-    } else if (this.explorerSubTab === 'motivos') {
-      rows = motivos.filter((m) => {
-        if (this.explorerClientFilter && m.codCliente !== this.explorerClientFilter) return false;
-        if (!q) return true;
-        return `${m.codCliente} ${m.cliente} ${m.codigo} ${m.desc}`.toLowerCase().includes(q);
-      });
-      columnsHtml = '<th>Cód. Cliente</th><th>Cliente</th><th>Código GTplan</th><th>Descrição do Motivo no Portal</th>';
-      renderRowHtml = (m) => `
-        <tr>
-          <td class="mono"><span class="chip chip-neutral">${esc(m.codCliente)}</span></td>
-          <td>${esc(m.cliente)}</td>
-          <td class="mono"><strong>${esc(m.codigo)}</strong></td>
-          <td>${esc(m.desc)}</td>
-        </tr>`;
-    } else if (this.explorerSubTab === 'hospitais') {
-      rows = hospitais.filter((h) => {
-        if (!q) return true;
-        return `${h.estab} ${h.nome} ${h.codCliente} ${h.loja} ${h.uf}`.toLowerCase().includes(q);
-      });
-      columnsHtml = '<th>Estabelecimento (Estab.)</th><th>Nome / Razão</th><th>Cliente | Loja TOTVS</th><th>UF</th><th>SLA (dias úteis)</th>';
-      renderRowHtml = (h) => `
-        <tr>
-          <td><strong>${esc(h.estab)}</strong></td>
-          <td>${esc(h.nome)}</td>
-          <td class="mono">${esc(h.codCliente)} | ${esc(h.loja)}</td>
-          <td class="mono">${esc(h.uf)}</td>
-          <td class="mono"><strong>${esc(h.sla)}</strong></td>
-        </tr>`;
     } else {
-      rows = [
-        ...frases.map((f) => ({ tipo: 'Frase Padrão', texto: f.frase, slug: f.slug || '(livre)' })),
-        ...(config.motiveSlugMap || []).map((m) => ({ tipo: 'Mapa Parametros', texto: m.desc, slug: m.slug }))
-      ].filter((r) => !q || `${r.tipo} ${r.texto} ${r.slug}`.toLowerCase().includes(q));
-      columnsHtml = '<th>Tipo</th><th>Descrição / Frase</th><th>Intenção (Slug)</th>';
-      renderRowHtml = (r) => `
-        <tr>
-          <td><span class="chip ${r.tipo === 'Frase Padrão' ? 'chip-info' : 'chip-neutral'}">${esc(r.tipo)}</span></td>
-          <td>${esc(r.texto)}</td>
-          <td class="mono">${esc(r.slug)}</td>
-        </tr>`;
+      ({ rows, columnsHtml, renderRowHtml, barraHtml, novaLinhaHtml } = this.basesEditor.tabela(base, {
+        busca: q,
+        cliente: base === 'motivos' ? this.explorerClientFilter : ''
+      }));
     }
 
     const pageSize = 50;
@@ -1289,19 +1331,15 @@ export class AdminModalController {
           </div>`
         : '';
 
-    const ufSummary = this.explorerSubTab === 'hospitais'
-      ? '<div class="sub-line">Quem não está nesta lista usa o prazo do estado, em <strong>Prazos e feriados</strong>.</div>'
-      : '';
-
     this.bodyEl.innerHTML = `
       <div style="display:flex;flex-wrap:wrap;gap:6px;">
         <button type="button" class="btn btn-xs ${this.explorerSubTab === 'itens' ? 'btn-primary' : ''}" data-exp-sub="itens">Itens De-Para (${allItems.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'motivos' ? 'btn-primary' : ''}" data-exp-sub="motivos">Motivos por Cliente (${motivos.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'hospitais' ? 'btn-primary' : ''}" data-exp-sub="hospitais">Hospitais / Lojas (${hospitais.length})</button>
-        <button type="button" class="btn btn-xs ${this.explorerSubTab === 'frases' ? 'btn-primary' : ''}" data-exp-sub="frases">Frases &amp; Mapeamentos (${frases.length + (config.motiveSlugMap?.length || 0)})</button>
+        ${Object.entries(BASES_EDITAVEIS)
+          .map(([k, d]) => `<button type="button" class="btn btn-xs ${base === k ? 'btn-primary' : ''}" data-exp-sub="${k}">${d.titulo} (${this.basesEditor.linhas(k).length})</button>`)
+          .join('')}
       </div>
 
-      ${ufSummary}
+      ${barraHtml}
       ${itemFilters}
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1315,7 +1353,8 @@ export class AdminModalController {
           <thead><tr>${columnsHtml}</tr></thead>
           <tbody>
             ${
-              pageRows.length === 0
+              novaLinhaHtml}${
+              pageRows.length === 0 && !novaLinhaHtml
                 ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">Nenhum registro encontrado.</td></tr>'
                 : pageRows.map(renderRowHtml).join('')
             }
@@ -1430,10 +1469,13 @@ export class AdminModalController {
     });
 
     this._bindMultEditing(config, saveAndRender);
+    if (base) this.basesEditor.ligar(this.bodyEl, base);
 
     this.bodyEl.querySelectorAll('[data-exp-sub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.explorerSubTab = btn.dataset.expSub;
+        this.basesEditor.fechar();
+        this.basesEditor.verExcluidos = false;
         this.editingDeParaKey = null;
         this.editingMultCbs = null;
         this.explorerPage = 1;

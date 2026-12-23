@@ -60,6 +60,9 @@ export function createDefaultConfig(seedData) {
     deParaHidden: [],       // chaves 'codItem|codCBS' de itens da todasBases excluídos/substituídos pelo usuário
     motiveOverrides: {},    // { [codCliente]: { [slug]: codigo } }
     prazosUF: structuredClone(DEFAULT_PRAZOS_UF), // prazo por estado (capital/interior) de quem não está em Hospitais
+    regras: [],             // regras personalizadas, na ordem em que valem (ver core/regrasCustom.js)
+    parametros: {},         // só o que foi mudado em relação ao padrão (ver core/parametros.js)
+    baseEdits: {},          // edições sobre hospitais, motivos e mapa de motivos (ver core/baseEdits.js)
     holidays: [],           // ['2026-11-20', '2026-12-25']
     clientRules: {
       enableLegacyExceptions: true,

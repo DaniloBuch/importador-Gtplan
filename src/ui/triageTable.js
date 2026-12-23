@@ -1,5 +1,5 @@
 import { formatShortBRDate, todayUtc } from '../core/dates.js';
-import { INTENT_SLUGS, inferSlugFromObservationText, normalizeText } from '../core/motiveResolver.js';
+import { INTENT_SLUGS, normalizeText } from '../core/motiveResolver.js';
 import { stripDatePrefix } from '../core/ruleEngine.js';
 import { icon } from './icons.js';
 
@@ -40,7 +40,8 @@ export class TriageTableController {
     onClearFilters,
     onRowUpdated,
     onOpenDeParaModal,
-    onLinkCbs
+    onLinkCbs,
+    getCodigoForaPortfolio
   }) {
     this.tbodyEl = tbodyEl;
     this.paginationEl = paginationEl;
@@ -53,6 +54,7 @@ export class TriageTableController {
     this.onRowUpdated = onRowUpdated;
     this.onOpenDeParaModal = onOpenDeParaModal;
     this.onLinkCbs = onLinkCbs;
+    this.getCodigoForaPortfolio = getCodigoForaPortfolio;
 
     this.pageSize = 60;
     this.currentPage = 1;
@@ -235,6 +237,7 @@ export class TriageTableController {
     const likely = suggestions.filter((s) => s.score > 0);
     const others = suggestions.filter((s) => s.score <= 0);
     const linked = meta.candidateCbs || [];
+    const codigoFora = this.getCodigoForaPortfolio?.();
 
     const sugItem = (s) => `
       <div class="link-sug ${s.score > 0 ? 'is-likely' : ''}">
@@ -274,6 +277,7 @@ export class TriageTableController {
         <input type="text" class="cell-input mono" name="codes" placeholder="Ex.: 000445, 005958" />
         <input type="number" class="cell-input mono" name="mult" min="1" placeholder="auto" title="Unidades por caixa. Deixe vazio para usar o valor da base / TOTVS" style="width:70px;" />
         <button type="submit" class="btn btn-xs btn-primary">Salvar</button>
+        ${codigoFora && !meta.foraPortfolio && !meta.hasTotvs ? `<button type="button" class="btn btn-xs" style="grid-column:1/-1;" data-link-code="${esc(codigoFora)}" title="Vincula ao código ${esc(codigoFora)}. Dá para trocar depois">Não faz parte do portfólio</button>` : ''}
         <label class="link-scope" style="grid-column:1/-1;">
           <input type="checkbox" name="onlyClient" /> Só para o cliente ${esc(meta.codCliente)} (${esc(meta.cliente)}). Desmarcado: vale para todos
         </label>
@@ -368,12 +372,12 @@ export class TriageTableController {
     const slot = tr.querySelector('[data-obs-suggestion]');
     if (!slot) return;
     const text = row.output['Observação'] || '';
-    const inferredSlug = inferSlugFromObservationText(stripDatePrefix(text));
+    const resolver = this.getMotiveResolver();
+    const inferredSlug = resolver.inferSlug(stripDatePrefix(text));
     if (!inferredSlug) {
       slot.innerHTML = '';
       return;
     }
-    const resolver = this.getMotiveResolver();
     const res = resolver.resolve(row.meta.codCliente, inferredSlug);
     if (!res.codigo || res.codigo === String(row.output['Motivo'] ?? '').trim()) {
       slot.innerHTML = '';
@@ -563,14 +567,14 @@ export class TriageTableController {
       })
       .map((f) => {
         const body = stripDatePrefix(f.frase);
-        const slug = f.slug || inferSlugFromObservationText(body) || '';
+        const slug = f.slug || resolver.inferSlug(body) || '';
         return { body, slug, motive: motiveFor(slug), own: false };
       });
 
     // Texto livre que já indica um motivo: dá para manter o que foi digitado
     const typed = query.trim();
     if (typed && !options.some((o) => normalizeText(o.body) === normalizeText(typed))) {
-      const slug = inferSlugFromObservationText(typed) || '';
+      const slug = resolver.inferSlug(typed) || '';
       const motive = motiveFor(slug);
       if (motive?.codigo) options.push({ body: typed, slug, motive, own: true });
     }
@@ -766,8 +770,11 @@ export class TriageTableController {
       );
     }
     if (meta.hasCaixaria) chips.push(`<span class="chip chip-warn" title="Qtd. pendente não é múltipla da embalagem">Caixa ×${esc(meta.multiplicador)}</span>`);
-    if (meta.hasValor) chips.push('<span class="chip chip-warn" title="Valor TOTVS mais de 3% acima do GTplan">Valor &gt;3%</span>');
+    if (meta.hasValor) chips.push('<span class="chip chip-warn" title="Valor TOTVS acima do GTplan além da tolerância">Valor acima</span>');
     if (meta.hasSpot) chips.push('<span class="chip chip-info" title="Item fora de contrato (SemContrato)">Spot</span>');
+    if (meta.regras?.length) {
+      chips.push(`<span class="chip chip-info" title="Regra personalizada: ${esc(meta.regras.map((r) => r.nome).join(' · '))}">Regra</span>`);
+    }
     if (meta.unchanged) chips.push('<span class="chip chip-neutral" title="Observação igual à já enviada">Sem alteração</span>');
     if (!meta.unchanged && !meta.needsMotivo && meta.hasDePara) chips.push(`<span class="chip chip-success">${icon('check')} Pronta</span>`);
 
@@ -887,8 +894,11 @@ export class TriageTableController {
             ? `<button type="button" class="btn btn-xs btn-link-cbs has-hint" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Sem De-Para. O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}">${icon('plus')} ${esc(likely.codCBS)}?</button>`
             : `<button type="button" class="btn btn-xs btn-link-cbs is-missing" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}" title="Item sem De-Para: escolher o código CBS">${icon('plus')} Vincular</button>`;
         } else if (!meta.hasTotvs) {
+          const codigo = meta.foraPortfolio
+            ? `<span class="cbs-fora" title="Vinculado a ${esc(meta.codCBS)}. Se o item entrar em linha, vincule o novo código CBS: ele passa a valer">Fora do portfólio</span>`
+            : `<span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>`;
           cbsCell = `
-            <div class="cbs-stack"><span class="mono" title="Procurado no TOTVS como: ${esc((meta.candidateCbs || []).join(', '))}">${esc(meta.codCBS)}</span>
+            <div class="cbs-stack">${codigo}
             <button type="button" class="btn btn-xs btn-link-cbs ${likely ? 'has-hint' : ''}" data-action="link-depara" data-popover-trigger data-anchor-id="l-${anchor}"
               title="${likely ? `O TOTVS faturou esta OC com ${esc(likely.codCBS)} — ${esc(likely.desc)}` : 'Não achado no TOTVS: vincular outro código CBS'}">${icon('plus')}${likely ? ` ${esc(likely.codCBS)}?` : ' CBS'}</button></div>`;
         } else {

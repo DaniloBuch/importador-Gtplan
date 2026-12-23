@@ -11,6 +11,9 @@ const ORDERED_MODULES = [
   { file: 'src/core/xlsxReader.js', scope: false },
   { file: 'src/core/motiveResolver.js', scope: false },
   { file: 'src/core/prazosUf.js', scope: true, exports: ['DEFAULT_PRAZOS_UF', 'UFS', 'parseDias', 'parseDiasFaturar', 'parsePrazosSheets', 'resolvePrazoUf'] },
+  { file: 'src/core/baseEdits.js', scope: true, exports: ['CHAVE_BASE', 'excluirDaBase', 'listarBase', 'restaurarNaBase', 'salvarNaBase'] },
+  { file: 'src/core/parametros.js', scope: true, exports: ['DEFAULT_PARAMETROS', 'PARAM_DEFS', 'camposInvalidos', 'getParametros', 'lerParametro', 'preencher'] },
+  { file: 'src/core/regrasCustom.js', scope: true, exports: ['CAMPOS_REGRA', 'OPERADORES_REGRA', 'VARS_OBSERVACAO', 'compilarRegras', 'descreverRegra', 'operadoresDoCampo', 'textoDaRegra', 'validarRegra'] },
   { file: 'src/core/ruleEngine.js', scope: false },
   { file: 'src/core/deparaExport.js', scope: true, exports: ['buildDeParaExport'] },
   { file: 'src/core/xlsxWriter.js', scope: true, exports: ['buildXlsx'] },
@@ -20,6 +23,9 @@ const ORDERED_MODULES = [
   { file: 'src/ui/icons.js', scope: false },
   { file: 'src/ui/columnResize.js', scope: true, exports: ['enableColumnResize'] },
   { file: 'src/ui/triageTable.js', scope: true, exports: ['TriageTableController'] },
+  { file: 'src/ui/regrasTab.js', scope: true, exports: ['RegrasTab'] },
+  { file: 'src/ui/parametrosTab.js', scope: true, exports: ['renderParametrosTab'] },
+  { file: 'src/ui/basesEditor.js', scope: true, exports: ['BASES_EDITAVEIS', 'BasesEditor'] },
   { file: 'src/ui/adminModal.js', scope: true, exports: ['AdminModalController'] },
   { file: 'src/main.js', scope: false }
 ];
