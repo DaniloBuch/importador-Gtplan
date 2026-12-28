@@ -60,13 +60,13 @@ export const INTENT_SLUGS = [
   {
     slug: 'desc_falta',
     label: 'Item em Falta (Fabricante)',
-    trigger: 'Produto (BO)/(CA) sem saldo ou observação menciona fornecedor',
+    trigger: 'Produto (BO)/(CA) sem saldo, observação menciona fornecedor, ou item não achado no TOTVS que já estava em falta no portal',
     obsExample: 'dd/mm: Produto em falta / previsao dd/mm'
   },
   {
     slug: 'desc_indisponivel',
     label: 'Indisponibilidade de Estoque',
-    trigger: 'Sem saldo disponível no TOTVS e Bloq. Estoque 02 ou 03',
+    trigger: 'Bloq. Estoque 02 (sem saldo) ou 03 (bloqueio manual) no TOTVS',
     obsExample: 'dd/mm: Indisponibilidade de estoque / ruptura'
   },
   {

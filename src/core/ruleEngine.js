@@ -839,18 +839,39 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx, codigosFora }) {
 
 function formatRupturaObs(rupturaRaw, today, P) {
   const s = String(rupturaRaw ?? '').trim();
-  if (!s) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
-  // Se rupturaRaw for data serial/BR ou texto dd/mmm
-  const parsed = parseAnyDate(s);
-  const volta = parsed && parsed.getTime() >= today.getTime() ? formatShortBRDate(parsed) : s;
+  const data = parseRupturaDate(s, today);
+  // Previsão que já passou não é previsão
+  if (!s || (data && data.getTime() < today.getTime())) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
+  // Data completa vira dd/mm; texto como "01/jan" vai como está na planilha
+  const volta = parseAnyDate(s) ? formatShortBRDate(data) : s;
   return `${formatShortBRDate(today)}: ${preencher(P.txtFaltaPrevisao, { volta })}`;
+}
+
+/** true se a observação é um dos textos de falta gerados pelo app (o configurado ou o de fábrica). */
+function ehTextoFaltaDoApp(obs, P) {
+  const corpo = normalizeText(stripDatePrefix(obs));
+  return [P, DEFAULT_PARAMETROS].flatMap((x) => [x.txtFalta, x.txtFaltaPrevisao]).some((modelo) => {
+    const partes = normalizeText(preencher(modelo, { volta: 'xxvoltaxx' })).split('xxvoltaxx');
+    return new RegExp(`^${partes.join('.{1,16}')}$`).test(corpo);
+  });
+}
+
+/**
+ * Observação do item em falta: refeita com a Ruptura atual do TOTVS (se o texto não mudar, a data antiga fica).
+ * Texto de falta escrito à mão é mantido, e sem linha no TOTVS não há dado novo para refazer.
+ */
+function obsDeFalta(obsAntiga, totvsRow, today, P) {
+  const jaInforma = normalizeText(obsAntiga).includes('falta');
+  if (jaInforma && (!totvsRow || !ehTextoFaltaDoApp(obsAntiga, P))) return obsAntiga;
+  return formatRupturaObs(totvsRow?.rupturaRaw, today, P);
 }
 
 const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
 
 /**
  * Data de normalização da coluna "Ruptura" ("23/dez", "05/01", "Previsto 17/12").
- * Sem ano: usa o ano corrente, ou o seguinte se a data ficar muito no passado (virada de ano).
+ * Sem ano: escolhe o ano que deixa a data entre 90 dias atrás e 9 meses à frente (virada de ano):
+ * em dezembro "05/01" é do ano seguinte; em janeiro "30/dez" é do ano que passou.
  */
 export function parseRupturaDate(text, today) {
   const s = String(text ?? '').trim().toLowerCase();
@@ -864,6 +885,7 @@ export function parseRupturaDate(text, today) {
   if (!month || !today) return null;
   let d = makeUtcDate(today.getUTCFullYear(), month, day);
   if (d && diffCalendarDays(today, d) > 90) d = makeUtcDate(today.getUTCFullYear() + 1, month, day);
+  else if (d && diffCalendarDays(d, today) > 275) d = makeUtcDate(today.getUTCFullYear() - 1, month, day);
   return d;
 }
 
@@ -1041,6 +1063,17 @@ export function processFollowUpBatch(csvRows, context) {
     const delivered = carrierCat === 'entregue' || carrierCat === 'ressalva';
     const deliveredAt = delivered ? rastreio.entregueEm || rastreio.ultimaOcorrencia || null : null;
 
+    // 1c. Estoque: item em falta e, se o TOTVS souber, quando normaliza
+    const obsNorm = normalizeText(obsAntiga);
+    // Só o bloqueio decide: no bloqueio manual (03) o "Saldo Disp." do TOTVS repete a quantidade do
+    // pedido, então comparar com o saldo fazia o item em falta sair como "entrega prevista"
+    const saldoIndisponivel = Boolean(totvsRow) && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque);
+    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
+    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
+    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
+    const ruptura = saldoIndisponivel || faltaIndustria ? parseRupturaDate(totvsRow?.rupturaRaw, today) : null;
+    const voltaEstoque = ruptura && ruptura.getTime() >= today.getTime() ? ruptura : null;
+
     // 2. Nova Prev. Entrega
     let novaPrevDate = prevAtual;
     if (totvsRow) {
@@ -1063,7 +1096,8 @@ export function processFollowUpBatch(csvRows, context) {
         const dtTrab = dtNfDate ? addWorkdays(dtNfDate, sla, holidaySet) : null;
         novaPrevDate = maxDate(dtTrab, totvsRow.dataEntrega) || prevAtual;
       } else if (numNfOut !== '') {
-        const dtFat = addWorkdays(today, diasFaturar + sla, holidaySet);
+        // Em falta com previsão: o prazo só começa a contar quando o estoque normalizar
+        const dtFat = addWorkdays(voltaEstoque || today, diasFaturar + sla, holidaySet);
         novaPrevDate = maxDate(dtFat, totvsRow.dataEntrega) || prevAtual;
       } else if (totvsRow.dataEntrega) {
         novaPrevDate = totvsRow.dataEntrega;
@@ -1103,21 +1137,11 @@ export function processFollowUpBatch(csvRows, context) {
 
     // 5. Indicadores de estoque e prazos
     const temPedidoOuNota = Boolean(numNfOut);
-    const temSaldo = totvsRow
-      ? totvsRow.saldoDisp >= (qtdPendente / (totvsRow.qntdEmbalagem || 1))
-      : false;
-    const saldoIndisponivel = totvsRow
-      ? !temSaldo && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque)
-      : false;
-    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
-    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
-
-    const obsNorm = normalizeText(obsAntiga);
-
     const descontinuado = contemAlguma(obsNorm, P.palavrasDescontinuado);
     const foiCancelado = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasCancelado);
     const naoRecebido = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasNaoRecebido);
-    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
+    // Item que não cruzou com o TOTVS: não há dado novo que desminta a falta já informada no portal
+    const faltaInformada = !totvsRow && contemAlguma(obsNorm, P.palavrasTexto.desc_falta);
 
     // no_prazo & foi_entregue
     let noPrazo = false;
@@ -1132,7 +1156,8 @@ export function processFollowUpBatch(csvRows, context) {
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
-    // 6. Árvore de Decisão
+    // 6. Árvore de Decisão: a ordem é a relevância dos motivos (a mesma do IFS da coluna S no Excel).
+    //    Falta e indisponibilidade vêm antes de qualquer regra que prometa entrega.
     let slug = '';
     let generatedObs = '';
     const nfRef = numNfOut;
@@ -1184,14 +1209,13 @@ export function processFollowUpBatch(csvRows, context) {
         : texto('txtEntregue', { em_data: em(deliveredAt), nf: nfRef });
     } else if (faltaIndustria) {
       slug = 'desc_falta';
-      generatedObs = obsNorm.includes('falta')
-        ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
+      generatedObs = obsDeFalta(obsAntiga, totvsRow, today, P);
     } else if (saldoIndisponivel) {
       slug = 'desc_indisponivel';
-      generatedObs = obsNorm.includes('falta')
-        ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
+      generatedObs = obsDeFalta(obsAntiga, totvsRow, today, P);
+    } else if (faltaInformada) {
+      slug = 'desc_falta';
+      generatedObs = obsAntiga;
     } else if (carrierLate) {
       slug = 'desc_transportadora';
       generatedObs = texto('txtAtrasoTransp', { previsao: novaPrevShort, nf: nfRef });
@@ -1350,7 +1374,7 @@ export function processFollowUpBatch(csvRows, context) {
           : null,
         alertas,
         hasOcorrencia: alertas.length > 0,
-        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem } : null,
+        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem, desde: numNfNum === 0 && voltaEstoque ? formatShortBRDate(voltaEstoque) : '' } : null,
         unchanged,
         editedByUser: false
       }

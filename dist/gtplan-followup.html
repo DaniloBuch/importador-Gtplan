@@ -3614,13 +3614,13 @@ function attachHyperlinks(rows, sheetXml, relsXml) {
   {
     slug: 'desc_falta',
     label: 'Item em Falta (Fabricante)',
-    trigger: 'Produto (BO)/(CA) sem saldo ou observação menciona fornecedor',
+    trigger: 'Produto (BO)/(CA) sem saldo, observação menciona fornecedor, ou item não achado no TOTVS que já estava em falta no portal',
     obsExample: 'dd/mm: Produto em falta / previsao dd/mm'
   },
   {
     slug: 'desc_indisponivel',
     label: 'Indisponibilidade de Estoque',
-    trigger: 'Sem saldo disponível no TOTVS e Bloq. Estoque 02 ou 03',
+    trigger: 'Bloq. Estoque 02 (sem saldo) ou 03 (bloqueio manual) no TOTVS',
     obsExample: 'dd/mm: Indisponibilidade de estoque / ruptura'
   },
   {
@@ -4056,16 +4056,14 @@ const { DEFAULT_PRAZOS_UF, UFS, parseDias, parseDiasFaturar, parsePrazosSheets, 
  *
  * Capital = a cidade do pedido é a capital cadastrada para o estado OU a transportadora está na
  * lista das que contam como capital. Todo o resto (inclusive cidade desconhecida) é interior.
- */
-const UFS = [
+ */const UFS = [
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA',
   'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'
 ];
 
 const uf = (capital, diasCapital, diasInterior, transportadora) => ({ capital, diasCapital, diasInterior, transportadora });
 
-/** Tabela de fábrica: planilha "prazos 26.xlsx" (dezembro/2026). */
-const DEFAULT_PRAZOS_UF = {
+/** Tabela de fábrica: planilha "prazos 26.xlsx" (dezembro/2026). */const DEFAULT_PRAZOS_UF = {
   ufs: {
     AC: uf('RIO BRANCO', 9, 15, 'PACÍFICO'),
     AL: uf('MACEIO', 7, 13, 'PACÍFICO'),
@@ -4099,16 +4097,14 @@ const DEFAULT_PRAZOS_UF = {
   diasFaturar: 1 // dias úteis até faturar um pedido sem NF (somados ao prazo de entrega, para todos os clientes)
 };
 
-/** "MARINGA - PR" -> "maringa" */
-function normalizeCidade(cidade) {
+/** "MARINGA - PR" -> "maringa" */function normalizeCidade(cidade) {
   return normalizeText(String(cidade ?? '').replace(/\s*[-/]\s*[A-Za-z]{2}\s*$/, ''));
 }
 
 /**
  * Prazo do estado para um pedido.
  * @returns {{dias:number, local:'capital'|'interior', motivo:'cidade'|'transportadora'|'sem_cidade'}|null} null = estado fora da tabela
- */
-function resolvePrazoUf(prazos, { uf: sigla, cidade = '', transportadora = '' }) {
+ */function resolvePrazoUf(prazos, { uf: sigla, cidade = '', transportadora = '' }) {
   const linha = prazos?.ufs?.[String(sigla ?? '').trim().toUpperCase()];
   if (!linha) return null;
   const cid = normalizeCidade(cidade);
@@ -4125,14 +4121,12 @@ function resolvePrazoUf(prazos, { uf: sigla, cidade = '', transportadora = '' })
 // Array.from: o leitor de XLSX deixa buracos nas células vazias e map() os pularia
 const normCells = (row) => Array.from(row.cells, normalizeText);
 
-/** Dias úteis válidos: inteiro de 1 a 90. */
-function parseDias(val) {
+/** Dias úteis válidos: inteiro de 1 a 90. */function parseDias(val) {
   const n = Number(String(val ?? '').trim().replace(',', '.'));
   return Number.isInteger(n) && n >= 1 && n <= 90 ? n : null;
 }
 
-/** Dias úteis para faturar: inteiro de 0 a 30 (0 = não soma nada). */
-function parseDiasFaturar(val) {
+/** Dias úteis para faturar: inteiro de 0 a 30 (0 = não soma nada). */function parseDiasFaturar(val) {
   const s = String(val ?? '').trim();
   const n = Number(s.replace(',', '.'));
   return s && Number.isInteger(n) && n >= 0 && n <= 30 ? n : null;
@@ -4143,8 +4137,7 @@ function parseDiasFaturar(val) {
  * lista "Transportadoras que contam como capital", "Prazo interno para faturar" e coluna "Feriados".
  * @param {Object<string, {excelRowNum:number, cells:any[]}[]>} sheetsRaw saída de readWorkbookSheets
  * @returns {{ufs:Object, transportadorasCapital:string[]|null, diasFaturar:number|null, feriados:string[], erros:string[]}}
- */
-function parsePrazosSheets(sheetsRaw = {}) {
+ */function parsePrazosSheets(sheetsRaw = {}) {
   for (const rows of Object.values(sheetsRaw)) {
     const headIdx = rows.findIndex((r) => {
       const c = normCells(r);
@@ -4227,9 +4220,7 @@ const { CHAVE_BASE, excluirDaBase, listarBase, restaurarNaBase, salvarNaBase } =
  *
  * config.baseEdits = { [base]: { set: { [chaveOriginal]: registro }, del: [chave], add: [registro com id] } }
  */
-
-const zeros = (v) => String(v ?? '').trim().replace(/^0+(?=.)/, '');
-const CHAVE_BASE = {
+const zeros = (v) => String(v ?? '').trim().replace(/^0+(?=.)/, '');const CHAVE_BASE = {
   hospitais: (h) => `${zeros(h.codCliente)}|${zeros(h.loja)}|${normalizeText(h.estab)}`,
   motivos: (m) => `${String(m.codCliente ?? '').trim()}|${String(m.codigo ?? '').trim()}`,
   motiveSlugMap: (m) => `${m.slug}|${normalizeText(m.desc)}`
@@ -4238,8 +4229,7 @@ const CHAVE_BASE = {
 /**
  * Base com as edições aplicadas.
  * @returns {Array<object & {_key:string, _origem:'original'|'editado'|'novo'|'excluido'}>}
- */
-function listarBase(nome, base = [], edits = {}, { comExcluidos = false } = {}) {
+ */function listarBase(nome, base = [], edits = {}, { comExcluidos = false } = {}) {
   const e = edits?.[nome] || {};
   const set = e.set || {};
   const del = new Set(e.del || []);
@@ -4269,8 +4259,7 @@ function comBase(edits, nome, fn) {
   return { ...edits, [nome]: b };
 }
 
-/** Grava um registro editado (ou novo, sem `key`). Não altera o objeto recebido. */
-function salvarNaBase(edits, nome, key, rec, novoId) {
+/** Grava um registro editado (ou novo, sem `key`). Não altera o objeto recebido. */function salvarNaBase(edits, nome, key, rec, novoId) {
   return comBase(edits, nome, (b) => {
     if (!key) b.add.push({ ...rec, id: novoId });
     else if (key.startsWith('novo:')) {
@@ -4278,16 +4267,14 @@ function salvarNaBase(edits, nome, key, rec, novoId) {
       b.add = b.add.map((r) => (r.id === id ? { ...rec, id } : r));
     } else b.set[key] = rec;
   });
-}
-function excluirDaBase(edits, nome, key) {
+}function excluirDaBase(edits, nome, key) {
   return comBase(edits, nome, (b) => {
     if (key.startsWith('novo:')) b.add = b.add.filter((r) => r.id !== key.slice(5));
     else if (!b.del.includes(key)) b.del.push(key);
   });
 }
 
-/** Volta ao registro original da base (desfaz edição ou exclusão). */
-function restaurarNaBase(edits, nome, key) {
+/** Volta ao registro original da base (desfaz edição ou exclusão). */function restaurarNaBase(edits, nome, key) {
   return comBase(edits, nome, (b) => {
     delete b.set[key];
     b.del = b.del.filter((k) => k !== key);
@@ -4305,11 +4292,9 @@ const { DEFAULT_PARAMETROS, PARAM_DEFS, camposInvalidos, getParametros, lerParam
  * agora têm um padrão aqui e a equipe muda em Configurações → Parâmetros do cálculo.
  * Em config.parametros fica só o que foi mudado.
  */
-
 const num = (chave, label, padrao, min, max, ajuda) => ({ grupo: 'numeros', tipo: 'numero', chave, label, padrao, min, max, ajuda });
 const lista = (chave, label, padrao, ajuda) => ({ grupo: 'listas', tipo: 'lista', chave, label, padrao, ajuda });
-const texto = (chave, label, padrao, vars = []) => ({ grupo: 'textos', tipo: 'texto', chave, label, padrao, vars });
-const PARAM_DEFS = [
+const texto = (chave, label, padrao, vars = []) => ({ grupo: 'textos', tipo: 'texto', chave, label, padrao, vars });const PARAM_DEFS = [
   num('toleranciaValorPct', 'Tolerância de valor (%)', 3, 0, 100, 'Acima disso, o valor do TOTVS vira "Ajustar valor".'),
   num('diasEntregaPresumida', 'Entrega presumida: dias corridos após o prazo', 3, 0, 60, 'NF sem rastreio é dada como entregue depois do prazo mais estes dias.'),
   num('diasNaData', '"Será entregue na data": dias à frente', 12, 0, 120, 'Sem NF e com entrega original mais distante que isso.'),
@@ -4317,7 +4302,7 @@ const PARAM_DEFS = [
   num('diasRastreioParado', 'Rastreio parado: dias após a previsão', 7, 0, 60, 'Depois disso o rastreio é considerado desatualizado.'),
 
   lista('codigosForaPortfolio', 'Códigos CBS que significam "fora do portfólio"', ['999999'], 'Item vinculado a um destes códigos aparece como fora do portfólio.'),
-  lista('bloqueiosSemEstoque', 'Bloq. Estoque que indica falta de saldo', ['02', '03'], 'Valores da coluna Bloq.Estoque do TOTVS.'),
+  lista('bloqueiosSemEstoque', 'Bloq. Estoque que indica falta de saldo', ['02', '03'], 'Valores da coluna Bloq.Estoque do TOTVS. O item sai como em falta, mesmo que o Saldo Disp. mostre quantidade.'),
   lista('sufixosFalta', 'Marcas de falta no fim da descrição do TOTVS', ['BO', 'CA'], 'Ex.: "LUVA ... (BO)".'),
   lista('palavrasDescontinuado', 'Observação atual indica descontinuado', ['descontinuado'], 'Mantém a observação que já está no GTplan.'),
   lista('palavrasCancelado', 'Observação atual indica cancelado (só sem pedido)', ['fora de contrato', 'portfolio', 'portifolio', 'fora de sp', 'formalizacao', 'cancelado'], 'Mantém a observação que já está no GTplan.'),
@@ -4346,8 +4331,7 @@ const PARAM_DEFS = [
   texto('txtAtrasoTransp', 'Atraso na transportadora', 'Em transito com atraso na transportadora, entrega prevista para {previsao}', ['previsao', 'nf']),
   texto('txtForaLeadtime', 'OC fora do leadtime', 'OC fora do leadtime, entrega prevista para {previsao}', ['previsao', 'nf']),
   texto('txtPrevisao', 'Entrega prevista', 'Entrega prevista para {previsao}', ['previsao', 'nf'])
-];
-const DEFAULT_PARAMETROS = {
+];const DEFAULT_PARAMETROS = {
   ...Object.fromEntries(PARAM_DEFS.map((d) => [d.chave, d.padrao])),
   // Estabelecimento cujo nome contém o texto: soma dias ao prazo e/ou usa o texto curto fora do leadtime
   excecoesEstab: [
@@ -4358,8 +4342,7 @@ const DEFAULT_PARAMETROS = {
   palavrasTexto: DEFAULT_PALAVRAS_TEXTO
 };
 
-/** Padrão + o que a equipe mudou. */
-function getParametros(config) {
+/** Padrão + o que a equipe mudou. */function getParametros(config) {
   const p = config?.parametros || {};
   return {
     ...DEFAULT_PARAMETROS,
@@ -4369,18 +4352,15 @@ function getParametros(config) {
   };
 }
 
-/** Troca {nome} pelos valores; o que não existir em vars fica como está. */
-function preencher(modelo, vars = {}) {
+/** Troca {nome} pelos valores; o que não existir em vars fica como está. */function preencher(modelo, vars = {}) {
   return String(modelo ?? '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k])));
 }
 
-/** Campos {x} do texto que não estão na lista permitida. */
-function camposInvalidos(modelo, permitidos) {
+/** Campos {x} do texto que não estão na lista permitida. */function camposInvalidos(modelo, permitidos) {
   return [...String(modelo ?? '').matchAll(/\{([^}]*)\}/g)].map((m) => m[1]).filter((k) => !permitidos.includes(k));
 }
 
-/** Lê um campo da tela. @returns {{valor?:any, erro?:string}} */
-function lerParametro(def, bruto) {
+/** Lê um campo da tela. @returns {{valor?:any, erro?:string}} */function lerParametro(def, bruto) {
   const s = String(bruto ?? '').trim();
   if (def.tipo === 'numero') {
     const n = Number(s.replace(',', '.'));
@@ -4417,11 +4397,7 @@ const { CAMPOS_REGRA, OPERADORES_REGRA, VARS_OBSERVACAO, compilarRegras, descrev
  *                   prazo: {tipo:'fixo'|'somar', dias}|null } }
  * Vale a ordem da lista: para cada coisa (motivo, observação, prazo) fica a primeira regra que bater.
  */
-
-
-
-const c = (id, label, grupo, tipo = 'texto', extra = {}) => ({ id, label, grupo, tipo, ...extra });
-const CAMPOS_REGRA = [
+const c = (id, label, grupo, tipo = 'texto', extra = {}) => ({ id, label, grupo, tipo, ...extra });const CAMPOS_REGRA = [
   c('cod_cliente', 'Cód. Cliente', 'GTplan'),
   c('cliente', 'Nome do cliente', 'GTplan'),
   c('estab', 'Estabelecimento', 'GTplan'),
@@ -4453,8 +4429,7 @@ const CAMPOS_REGRA = [
 ];
 const CAMPO = new Map(CAMPOS_REGRA.map((x) => [x.id, x]));
 
-const TODOS = ['texto', 'numero', 'data', 'situacao'];
-const OPERADORES_REGRA = [
+const TODOS = ['texto', 'numero', 'data', 'situacao'];const OPERADORES_REGRA = [
   { id: 'contem', label: 'contém', tipos: ['texto'] },
   { id: 'nao_contem', label: 'não contém', tipos: ['texto'] },
   { id: 'igual', label: 'é igual a', tipos: TODOS },
@@ -4465,11 +4440,9 @@ const OPERADORES_REGRA = [
   { id: 'vazio', label: 'está vazio', tipos: TODOS, semValor: true },
   { id: 'preenchido', label: 'está preenchido', tipos: TODOS, semValor: true }
 ];
-const OPERADOR = new Map(OPERADORES_REGRA.map((x) => [x.id, x]));
-const operadoresDoCampo = (campo) => OPERADORES_REGRA.filter((o) => o.tipos.includes(CAMPO.get(campo)?.tipo));
+const OPERADOR = new Map(OPERADORES_REGRA.map((x) => [x.id, x]));const operadoresDoCampo = (campo) => OPERADORES_REGRA.filter((o) => o.tipos.includes(CAMPO.get(campo)?.tipo));
 
-/** Campos que podem ser usados no texto da observação. */
-const VARS_OBSERVACAO = ['previsao', 'nf', 'pedido', 'cbs', 'item', 'oc', 'cliente', 'cidade'];
+/** Campos que podem ser usados no texto da observação. */const VARS_OBSERVACAO = ['previsao', 'nf', 'pedido', 'cbs', 'item', 'oc', 'cliente', 'cidade'];
 
 function numero(v) {
   if (typeof v === 'number') return v;
@@ -4519,8 +4492,7 @@ function compilar(cond) {
   };
 }
 
-/** Problema da regra em texto para o usuário, ou '' se estiver certa. */
-function validarRegra(r) {
+/** Problema da regra em texto para o usuário, ou '' se estiver certa. */function validarRegra(r) {
   if (!String(r?.nome ?? '').trim()) return 'Dê um nome para a regra.';
   if (!r.condicoes?.length) return 'Inclua pelo menos uma condição.';
   for (const cond of r.condicoes) {
@@ -4550,8 +4522,7 @@ function validarRegra(r) {
   return '';
 }
 
-/** Prepara as regras ativas e válidas. */
-function compilarRegras(regras = []) {
+/** Prepara as regras ativas e válidas. */function compilarRegras(regras = []) {
   return (regras || [])
     .filter((r) => r && r.ativa !== false && !validarRegra(r))
     .map((r) => {
@@ -4563,14 +4534,12 @@ function compilarRegras(regras = []) {
     });
 }
 
-/** Observação da regra, com "dd/mm:" na frente. */
-function textoDaRegra(modelo, vars, hoje) {
+/** Observação da regra, com "dd/mm:" na frente. */function textoDaRegra(modelo, vars, hoje) {
   const corpo = preencher(modelo, vars).replace(/\s+/g, ' ').trim();
   return /^\d{2}\/\d{2}\s*:/.test(corpo) ? corpo : `${formatShortBRDate(hoje)}: ${corpo}`;
 }
 
-/** Frase que resume a regra para a lista. */
-function descreverRegra(r) {
+/** Frase que resume a regra para a lista. */function descreverRegra(r) {
   const situ = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug;
   const cond = (r.condicoes || []).map((x) => {
     const campo = CAMPO.get(x.campo);
@@ -5397,18 +5366,39 @@ function resolveDeParaAndTotvs({ raw, deParaIdx, totvsIdx, codigosFora }) {
 
 function formatRupturaObs(rupturaRaw, today, P) {
   const s = String(rupturaRaw ?? '').trim();
-  if (!s) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
-  // Se rupturaRaw for data serial/BR ou texto dd/mmm
-  const parsed = parseAnyDate(s);
-  const volta = parsed && parsed.getTime() >= today.getTime() ? formatShortBRDate(parsed) : s;
+  const data = parseRupturaDate(s, today);
+  // Previsão que já passou não é previsão
+  if (!s || (data && data.getTime() < today.getTime())) return `${formatShortBRDate(today)}: ${P.txtFalta}`;
+  // Data completa vira dd/mm; texto como "01/jan" vai como está na planilha
+  const volta = parseAnyDate(s) ? formatShortBRDate(data) : s;
   return `${formatShortBRDate(today)}: ${preencher(P.txtFaltaPrevisao, { volta })}`;
+}
+
+/** true se a observação é um dos textos de falta gerados pelo app (o configurado ou o de fábrica). */
+function ehTextoFaltaDoApp(obs, P) {
+  const corpo = normalizeText(stripDatePrefix(obs));
+  return [P, DEFAULT_PARAMETROS].flatMap((x) => [x.txtFalta, x.txtFaltaPrevisao]).some((modelo) => {
+    const partes = normalizeText(preencher(modelo, { volta: 'xxvoltaxx' })).split('xxvoltaxx');
+    return new RegExp(`^${partes.join('.{1,16}')}$`).test(corpo);
+  });
+}
+
+/**
+ * Observação do item em falta: refeita com a Ruptura atual do TOTVS (se o texto não mudar, a data antiga fica).
+ * Texto de falta escrito à mão é mantido, e sem linha no TOTVS não há dado novo para refazer.
+ */
+function obsDeFalta(obsAntiga, totvsRow, today, P) {
+  const jaInforma = normalizeText(obsAntiga).includes('falta');
+  if (jaInforma && (!totvsRow || !ehTextoFaltaDoApp(obsAntiga, P))) return obsAntiga;
+  return formatRupturaObs(totvsRow?.rupturaRaw, today, P);
 }
 
 const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
 
 /**
  * Data de normalização da coluna "Ruptura" ("23/dez", "05/01", "Previsto 17/12").
- * Sem ano: usa o ano corrente, ou o seguinte se a data ficar muito no passado (virada de ano).
+ * Sem ano: escolhe o ano que deixa a data entre 90 dias atrás e 9 meses à frente (virada de ano):
+ * em dezembro "05/01" é do ano seguinte; em janeiro "30/dez" é do ano que passou.
  */function parseRupturaDate(text, today) {
   const s = String(text ?? '').trim().toLowerCase();
   if (!s) return null;
@@ -5421,6 +5411,7 @@ const MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, 
   if (!month || !today) return null;
   let d = makeUtcDate(today.getUTCFullYear(), month, day);
   if (d && diffCalendarDays(today, d) > 90) d = makeUtcDate(today.getUTCFullYear() + 1, month, day);
+  else if (d && diffCalendarDays(d, today) > 275) d = makeUtcDate(today.getUTCFullYear() - 1, month, day);
   return d;
 }
 
@@ -5597,6 +5588,17 @@ const ALERTAS = {
     const delivered = carrierCat === 'entregue' || carrierCat === 'ressalva';
     const deliveredAt = delivered ? rastreio.entregueEm || rastreio.ultimaOcorrencia || null : null;
 
+    // 1c. Estoque: item em falta e, se o TOTVS souber, quando normaliza
+    const obsNorm = normalizeText(obsAntiga);
+    // Só o bloqueio decide: no bloqueio manual (03) o "Saldo Disp." do TOTVS repete a quantidade do
+    // pedido, então comparar com o saldo fazia o item em falta sair como "entrega prevista"
+    const saldoIndisponivel = Boolean(totvsRow) && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque);
+    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
+    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
+    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
+    const ruptura = saldoIndisponivel || faltaIndustria ? parseRupturaDate(totvsRow?.rupturaRaw, today) : null;
+    const voltaEstoque = ruptura && ruptura.getTime() >= today.getTime() ? ruptura : null;
+
     // 2. Nova Prev. Entrega
     let novaPrevDate = prevAtual;
     if (totvsRow) {
@@ -5619,7 +5621,8 @@ const ALERTAS = {
         const dtTrab = dtNfDate ? addWorkdays(dtNfDate, sla, holidaySet) : null;
         novaPrevDate = maxDate(dtTrab, totvsRow.dataEntrega) || prevAtual;
       } else if (numNfOut !== '') {
-        const dtFat = addWorkdays(today, diasFaturar + sla, holidaySet);
+        // Em falta com previsão: o prazo só começa a contar quando o estoque normalizar
+        const dtFat = addWorkdays(voltaEstoque || today, diasFaturar + sla, holidaySet);
         novaPrevDate = maxDate(dtFat, totvsRow.dataEntrega) || prevAtual;
       } else if (totvsRow.dataEntrega) {
         novaPrevDate = totvsRow.dataEntrega;
@@ -5659,21 +5662,11 @@ const ALERTAS = {
 
     // 5. Indicadores de estoque e prazos
     const temPedidoOuNota = Boolean(numNfOut);
-    const temSaldo = totvsRow
-      ? totvsRow.saldoDisp >= (qtdPendente / (totvsRow.qntdEmbalagem || 1))
-      : false;
-    const saldoIndisponivel = totvsRow
-      ? !temSaldo && P.bloqueiosSemEstoque.includes(totvsRow.bloqEstoque)
-      : false;
-    const descTotvs = (totvsRow?.descrProdut || '').trim().toLowerCase();
-    const descEndsBoCa = sufixosFalta.some((s) => descTotvs.endsWith(s));
-
-    const obsNorm = normalizeText(obsAntiga);
-
     const descontinuado = contemAlguma(obsNorm, P.palavrasDescontinuado);
     const foiCancelado = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasCancelado);
     const naoRecebido = !temPedidoOuNota && contemAlguma(obsNorm, P.palavrasNaoRecebido);
-    const faltaIndustria = (descEndsBoCa && saldoIndisponivel) || contemAlguma(obsNorm, P.palavrasFornecedor);
+    // Item que não cruzou com o TOTVS: não há dado novo que desminta a falta já informada no portal
+    const faltaInformada = !totvsRow && contemAlguma(obsNorm, P.palavrasTexto.desc_falta);
 
     // no_prazo & foi_entregue
     let noPrazo = false;
@@ -5688,7 +5681,8 @@ const ALERTAS = {
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
-    // 6. Árvore de Decisão
+    // 6. Árvore de Decisão: a ordem é a relevância dos motivos (a mesma do IFS da coluna S no Excel).
+    //    Falta e indisponibilidade vêm antes de qualquer regra que prometa entrega.
     let slug = '';
     let generatedObs = '';
     const nfRef = numNfOut;
@@ -5740,14 +5734,13 @@ const ALERTAS = {
         : texto('txtEntregue', { em_data: em(deliveredAt), nf: nfRef });
     } else if (faltaIndustria) {
       slug = 'desc_falta';
-      generatedObs = obsNorm.includes('falta')
-        ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
+      generatedObs = obsDeFalta(obsAntiga, totvsRow, today, P);
     } else if (saldoIndisponivel) {
       slug = 'desc_indisponivel';
-      generatedObs = obsNorm.includes('falta')
-        ? obsAntiga
-        : formatRupturaObs(totvsRow?.rupturaRaw, today, P);
+      generatedObs = obsDeFalta(obsAntiga, totvsRow, today, P);
+    } else if (faltaInformada) {
+      slug = 'desc_falta';
+      generatedObs = obsAntiga;
     } else if (carrierLate) {
       slug = 'desc_transportadora';
       generatedObs = texto('txtAtrasoTransp', { previsao: novaPrevShort, nf: nfRef });
@@ -5906,7 +5899,7 @@ const ALERTAS = {
           : null,
         alertas,
         hasOcorrencia: alertas.length > 0,
-        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem } : null,
+        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem, desde: numNfNum === 0 && voltaEstoque ? formatShortBRDate(voltaEstoque) : '' } : null,
         unchanged,
         editedByUser: false
       }
@@ -5929,7 +5922,6 @@ const { buildDeParaExport } = (() => {
 /**
  * Lista de vínculos De-Para para exportação (mesmas regras da visão vw_depara_completo do Supabase).
  */
-
 const COLUMNS = [
   { header: 'Origem', width: 14 },
   { header: 'Cód. Cliente', width: 13 },
@@ -5962,8 +5954,7 @@ function formatDate(iso) {
  * @param {object} config configuração do app
  * @param {{scope?: 'manual'|'all', totvsDescByCbs?: Map<string,string>|null}} [options]
  *   manual = só os vínculos cadastrados no app; all = manuais + base original (sem os excluídos)
- */
-function buildDeParaExport(config, { scope = 'all', totvsDescByCbs = null } = {}) {
+ */function buildDeParaExport(config, { scope = 'all', totvsDescByCbs = null } = {}) {
   const hidden = new Set(config.deParaHidden || []);
   const base = (config.todasBases || []).filter((b) => !hidden.has(baseDeParaKey(b)));
   const manual = config.customDePara || [];
@@ -6090,8 +6081,7 @@ function colLetter(i) {
 /**
  * @param {{sheetName:string, columns:{header:string,width?:number}[], rows:(string|number)[][]}} p
  * @returns {Uint8Array}
- */
-function buildXlsx({ sheetName, columns, rows }) {
+ */function buildXlsx({ sheetName, columns, rows }) {
   const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -6955,9 +6945,6 @@ return { enableColumnResize };
 // === src/ui/triageTable.js ===
 const { TriageTableController } = (() => {
 
-
-
-
 function esc(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -6981,8 +6968,7 @@ function rowStatusClass(meta) {
   if (meta.needsMotivo) return 'st-warn';
   if (meta.unchanged) return 'st-unchanged';
   return 'st-ready';
-}
-class TriageTableController {
+}class TriageTableController {
   constructor({
     tbodyEl,
     paginationEl,
@@ -7879,7 +7865,7 @@ class TriageTableController {
             <td class="cbs-cell">${cbsCell}</td>
             <td class="num mono">${esc(raw['Qtd. Pendente'])}</td>
             <td class="num mono">${esc(raw['Val. Unit.'])}</td>
-            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" ${meta.prazo ? `title="${esc(`Prazo: ${meta.prazo.dias} dia(s) útil(eis) — ${meta.prazo.origem}${meta.prazo.faturar ? `, + ${meta.prazo.faturar} para faturar (sem NF)` : ''}`)}"` : ''} aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
+            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" ${meta.prazo ? `title="${esc(`Prazo: ${meta.prazo.dias} dia(s) útil(eis) — ${meta.prazo.origem}${meta.prazo.faturar ? `, + ${meta.prazo.faturar} para faturar (sem NF)` : ''}${meta.prazo.desde ? `, contados de ${meta.prazo.desde} (normalização do estoque)` : ''}`)}"` : ''} aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono" data-field="Núm. NF" value="${esc(output['Núm. NF'])}" placeholder="NF / pedido" aria-label="Núm. NF, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono ${invDtNf ? 'is-invalid' : ''}" data-field="Dt. NF" value="${esc(output['Dt. NF'])}" placeholder="DD/MM/AAAA" inputmode="numeric" aria-label="Dt. NF, linha ${row.rowIndex}" /></td>
             <td class="edit">
@@ -7947,9 +7933,6 @@ const { RegrasTab } = (() => {
 /**
  * regrasTab.js — aba "Regras personalizadas": lista na ordem em que valem, editor e prévia nas linhas carregadas.
  */
-
-
-
 const esc = (v) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -7964,8 +7947,7 @@ const novaRegra = () => ({
   combinar: 'todas',
   condicoes: [{ campo: 'desc_item', op: 'contem', valor: '' }],
   acoes: { motivo: null, observacao: '', prazo: null }
-});
-class RegrasTab {
+});class RegrasTab {
   /** @param {{getConfig, getMotiveResolver, onConfigChanged, showToast, previaRegra, contarRegras}} deps */
   constructor(deps) {
     Object.assign(this, deps);
@@ -8323,8 +8305,6 @@ const { renderParametrosTab } = (() => {
 /**
  * parametrosTab.js — aba "Parâmetros do cálculo": números, listas de palavras e textos que antes eram fixos no código.
  */
-
-
 const esc = (v) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -8340,8 +8320,7 @@ function lerPesos(s, nome) {
     out.push([m[1], Number(m[2])]);
   }
   return { valor: out };
-}
-function renderParametrosTab(container, { getConfig, onConfigChanged, showToast }) {
+}function renderParametrosTab(container, { getConfig, onConfigChanged, showToast }) {
   const config = getConfig();
   const P = getParametros(config);
   const slugsTexto = [...new Set([...Object.keys(DEFAULT_PARAMETROS.palavrasTexto), ...INTENT_SLUGS.map((s) => s.slug)])];
@@ -8451,13 +8430,9 @@ const { BASES_EDITAVEIS, BasesEditor } = (() => {
  * basesEditor.js — consulta e edição de motivos, hospitais, mapa de motivos e frases (aba "Consultar bases").
  * Fornece as linhas e colunas para a tabela do adminModal e trata os botões de edição.
  */
-
-
-
 const esc = (v) =>
   String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const situacao = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug || '—';
-const BASES_EDITAVEIS = {
+const situacao = (slug) => INTENT_SLUGS.find((s) => s.slug === slug)?.label || slug || '—';const BASES_EDITAVEIS = {
   motivos: {
     titulo: 'Motivos por cliente',
     um: 'motivo',
@@ -8500,8 +8475,7 @@ const BASES_EDITAVEIS = {
   }
 };
 
-const ORIGEM = { novo: ['chip-info', 'Novo'], editado: ['chip-info', 'Editado'], excluido: ['chip-neutral', 'Excluído'] };
-class BasesEditor {
+const ORIGEM = { novo: ['chip-info', 'Novo'], editado: ['chip-info', 'Editado'], excluido: ['chip-neutral', 'Excluído'] };class BasesEditor {
   /** @param {{getConfig, getBaseOriginal:(nome)=>Array, onConfigChanged, showToast, redesenhar}} deps */
   constructor(deps) {
     Object.assign(this, deps);

@@ -18,7 +18,7 @@ export const PARAM_DEFS = [
   num('diasRastreioParado', 'Rastreio parado: dias após a previsão', 7, 0, 60, 'Depois disso o rastreio é considerado desatualizado.'),
 
   lista('codigosForaPortfolio', 'Códigos CBS que significam "fora do portfólio"', ['999999'], 'Item vinculado a um destes códigos aparece como fora do portfólio.'),
-  lista('bloqueiosSemEstoque', 'Bloq. Estoque que indica falta de saldo', ['02', '03'], 'Valores da coluna Bloq.Estoque do TOTVS.'),
+  lista('bloqueiosSemEstoque', 'Bloq. Estoque que indica falta de saldo', ['02', '03'], 'Valores da coluna Bloq.Estoque do TOTVS. O item sai como em falta, mesmo que o Saldo Disp. mostre quantidade.'),
   lista('sufixosFalta', 'Marcas de falta no fim da descrição do TOTVS', ['BO', 'CA'], 'Ex.: "LUVA ... (BO)".'),
   lista('palavrasDescontinuado', 'Observação atual indica descontinuado', ['descontinuado'], 'Mantém a observação que já está no GTplan.'),
   lista('palavrasCancelado', 'Observação atual indica cancelado (só sem pedido)', ['fora de contrato', 'portfolio', 'portifolio', 'fora de sp', 'formalizacao', 'cancelado'], 'Mantém a observação que já está no GTplan.'),
