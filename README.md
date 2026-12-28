@@ -21,7 +21,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Modo offline (arquivo único):** abra `dist/gtplan-followup.html` diretamente no navegador.
 - **Servidor local:** execute `start.bat` (ou `node server.mjs`) e acesse `http://127.0.0.1:4173/`.
 - **Gerar bundle após alterações em `src/`:** `node build.mjs`
-- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs tests/regras.test.mjs`
+- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs tests/regras.test.mjs tests/relevancia.test.mjs`
 
 ## Regras personalizadas
 
@@ -38,6 +38,27 @@ editadas à mão não mudam. Motivo que o cliente não tem fica em branco, para 
   importar uma base nova não as apaga, e dá para voltar ao original.
 
 Fica salvo só o que foi mudado em relação ao padrão, e vai para a nuvem da equipe junto com o resto.
+
+## Ordem de relevância dos motivos
+
+Vale o primeiro que bater, na mesma ordem da coluna S do Excel: descontinuado → cancelado / fora do portfólio → não recebido →
+saldo eliminado → embalagem → valor → recusa, entrega parcial ou entrega confirmada pela transportadora → **falta** →
+**indisponível** → atraso da transportadora → entregue (pelo prazo) → fora do leadtime → na data → faturado → em faturamento.
+
+- **Bloq. Estoque 02 ou 03** no TOTVS é sempre falta, mesmo que o `Saldo Disp.` mostre quantidade (no bloqueio manual ele repete
+  a quantidade do pedido). A lista de bloqueios é editável em *Parâmetros do cálculo*.
+- Item que **não foi achado no TOTVS** e já estava "em falta" no portal continua em falta; não vira "entrega prevista".
+
+As regras personalizadas entram depois e podem mudar o motivo de qualquer linha.
+
+## Item em falta: data e observação
+
+- **Nova Prev. Entrega:** quando a coluna `Ruptura` do TOTVS tem data futura, o prazo (faturar + entrega) conta a partir dela.
+  Sem previsão, continua contando de hoje.
+- **Observação:** é refeita todo dia com a `Ruptura` atual. Se nada mudou, fica o texto com a data em que foi informado.
+  Texto de falta escrito à mão não é trocado.
+- **Ruptura vencida** vale como "sem previsao". Sem ano na planilha, "05/01" em dezembro é do ano seguinte e "30/dez" em janeiro
+  é do ano que passou.
 
 ## Item fora do portfólio (999999)
 

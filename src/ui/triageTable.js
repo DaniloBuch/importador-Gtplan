@@ -925,7 +925,7 @@ export class TriageTableController {
             <td class="cbs-cell">${cbsCell}</td>
             <td class="num mono">${esc(raw['Qtd. Pendente'])}</td>
             <td class="num mono">${esc(raw['Val. Unit.'])}</td>
-            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" ${meta.prazo ? `title="${esc(`Prazo: ${meta.prazo.dias} dia(s) útil(eis) — ${meta.prazo.origem}${meta.prazo.faturar ? `, + ${meta.prazo.faturar} para faturar (sem NF)` : ''}`)}"` : ''} aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
+            <td class="edit"><input type="text" class="cell-input mono ${invNova ? 'is-invalid' : ''}" data-field="Nova Prev. Entrega" value="${esc(output['Nova Prev. Entrega'])}" placeholder="DD/MM/AAAA" inputmode="numeric" ${meta.prazo ? `title="${esc(`Prazo: ${meta.prazo.dias} dia(s) útil(eis) — ${meta.prazo.origem}${meta.prazo.faturar ? `, + ${meta.prazo.faturar} para faturar (sem NF)` : ''}${meta.prazo.desde ? `, contados de ${meta.prazo.desde} (normalização do estoque)` : ''}`)}"` : ''} aria-label="Nova Prev. Entrega, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono" data-field="Núm. NF" value="${esc(output['Núm. NF'])}" placeholder="NF / pedido" aria-label="Núm. NF, linha ${row.rowIndex}" /></td>
             <td class="edit"><input type="text" class="cell-input mono ${invDtNf ? 'is-invalid' : ''}" data-field="Dt. NF" value="${esc(output['Dt. NF'])}" placeholder="DD/MM/AAAA" inputmode="numeric" aria-label="Dt. NF, linha ${row.rowIndex}" /></td>
             <td class="edit">
