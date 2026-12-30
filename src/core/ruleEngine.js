@@ -17,6 +17,7 @@ import {
 import { GTPLAN_COLUMNS } from './csv.js';
 import { contemAlguma, normalizeText } from './motiveResolver.js';
 import { DEFAULT_PARAMETROS, preencher } from './parametros.js';
+import { criarCalendario, localDoFeriado } from './feriados.js';
 import { resolvePrazoUf } from './prazosUf.js';
 import { compilarRegras, textoDaRegra } from './regrasCustom.js';
 import { findHeaderRow, rowsToObjects } from './xlsxReader.js';
@@ -922,7 +923,9 @@ export function processFollowUpBatch(csvRows, context) {
     deParaIdx,
     hospitalIdx,
     motiveResolver,
-    holidays = [],
+    holidays = [], // feriados nacionais (datas aaaa-mm-dd)
+    feriadosRegionais = [], // estaduais e municipais (ver feriados.js)
+    localFaturamento = null, // { uf, cidade } de onde o pedido é faturado
     clientRules = {},
     prazosUF = null,
     regras = [], // regras personalizadas, na ordem em que valem
@@ -938,7 +941,8 @@ export function processFollowUpBatch(csvRows, context) {
   const today = todayUtc(now);
   const todayShort = formatShortBRDate(today);
   const texto = (chave, vars) => `${todayShort}: ${preencher(P[chave], vars)}`;
-  const holidaySet = new Set(holidays);
+  const calendario = criarCalendario(holidays, feriadosRegionais);
+  const feriadosFaturar = calendario.para(localFaturamento);
   const leadtimeUF = {
     SP: 1, RJ: 2, DF: 4, PE: 8, CE: 8, RN: 10, PR: 2,
     ...(totvsIdx?.leadtimeUF || {})
@@ -980,8 +984,13 @@ export function processFollowUpBatch(csvRows, context) {
       parametros: P
     });
 
-    // Regras personalizadas: o que cada campo vale nesta linha
     const logLinha = totvsRow?.logistica;
+    const cidade = logLinha?.cidade || totvsIdx?.cidadeByLoja?.get(`${stripLeadingZeros(totvsRow?.cliente)}|${stripLeadingZeros(totvsRow?.loja)}`) || '';
+    // Dias úteis de entrega: feriados nacionais + os do estado e da cidade de destino
+    const destino = { uf, cidade };
+    const feriadosEntrega = calendario.para(destino);
+
+    // Regras personalizadas: o que cada campo vale nesta linha
     const linha = {
       cod_cliente: codCliente,
       cliente: raw['Cliente'],
@@ -1001,7 +1010,7 @@ export function processFollowUpBatch(csvRows, context) {
       pedido: totvsRow?.pedido,
       nf: stripLeadingZeros(totvsRow?.notaFiscal).replace(/^0$/, ''),
       uf,
-      cidade: logLinha?.cidade || totvsIdx?.cidadeByLoja?.get(`${stripLeadingZeros(totvsRow?.cliente)}|${stripLeadingZeros(totvsRow?.loja)}`) || '',
+      cidade,
       saldo: totvsRow?.saldoDisp,
       bloqueio: totvsRow?.bloqEstoque,
       valor_totvs: totvsRow?.valorUnit,
@@ -1076,14 +1085,21 @@ export function processFollowUpBatch(csvRows, context) {
 
     // 2. Nova Prev. Entrega
     let novaPrevDate = prevAtual;
+    let contagem = null; // de quando a quando o prazo foi contado (para mostrar os feriados que pesaram)
+    const contarPrazo = (inicio, semNf) => {
+      const saida = semNf ? addWorkdays(inicio, diasFaturar, feriadosFaturar) : inicio;
+      const fim = addWorkdays(saida, sla, feriadosEntrega);
+      contagem = { inicio, saida, fim };
+      return fim;
+    };
     if (totvsRow) {
       const aj = numNfNum > 0 ? totvsIdx?.ajusteRemessaByNf?.get(String(numNfNum)) : null;
       if (isParcial && numNfNum > 0) {
         // O que falta entregar é o saldo: previsão de normalização + SLA, ou a de um pedido ainda sem NF
         const volta = parseRupturaDate(totvsRow.rupturaRaw, today);
         novaPrevDate = volta && volta.getTime() >= today.getTime()
-          ? addWorkdays(volta, sla, holidaySet)
-          : maxDate(addWorkdays(today, diasFaturar + sla, holidaySet), totvsRow.dataEntrega) || prevAtual;
+          ? contarPrazo(volta, false)
+          : maxDate(contarPrazo(today, true), totvsRow.dataEntrega) || prevAtual;
       } else if (deliveredAt) {
         // Entrega confirmada pela transportadora: a data real vence qualquer estimativa
         novaPrevDate = deliveredAt;
@@ -1091,16 +1107,26 @@ export function processFollowUpBatch(csvRows, context) {
         novaPrevDate = aj.date;
       } else if (carrierCat === 'em_transito' && rastreio.previsao) {
         // Previsão da própria transportadora; se já venceu, próximo dia útil
-        novaPrevDate = carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao;
+        novaPrevDate = carrierLate ? addWorkdays(today, 1, feriadosEntrega) : rastreio.previsao;
       } else if (numNfNum > 0) {
-        const dtTrab = dtNfDate ? addWorkdays(dtNfDate, sla, holidaySet) : null;
+        const dtTrab = dtNfDate ? contarPrazo(dtNfDate, false) : null;
         novaPrevDate = maxDate(dtTrab, totvsRow.dataEntrega) || prevAtual;
       } else if (numNfOut !== '') {
         // Em falta com previsão: o prazo só começa a contar quando o estoque normalizar
-        const dtFat = addWorkdays(voltaEstoque || today, diasFaturar + sla, holidaySet);
+        const dtFat = contarPrazo(voltaEstoque || today, true);
         novaPrevDate = maxDate(dtFat, totvsRow.dataEntrega) || prevAtual;
       } else if (totvsRow.dataEntrega) {
         novaPrevDate = totvsRow.dataEntrega;
+      }
+    }
+    // Feriados estaduais/municipais que empurraram a data (só quando a data saiu mesmo desta conta)
+    const feriadosNoPrazo = [];
+    if (contagem?.fim && novaPrevDate?.getTime() === contagem.fim.getTime()) {
+      const { inicio, saida, fim } = contagem;
+      const pesaram = [...calendario.entre(localFaturamento, inicio, saida), ...calendario.entre(destino, saida, fim)];
+      for (const f of pesaram) feriadosNoPrazo.push(`${formatShortBRDate(parseAnyDate(f.data))} ${localDoFeriado(f)}`);
+      if (!cidade && calendario.municipaisEntre(uf, saida, fim).length) {
+        feriadosNoPrazo.push('cidade não informada: feriado municipal não foi considerado');
       }
     }
     const novaPrevOut = novaPrevDate ? formatBRDate(novaPrevDate) : (raw['Nova Prev. Entrega'] || '');
@@ -1146,13 +1172,13 @@ export function processFollowUpBatch(csvRows, context) {
     // no_prazo & foi_entregue
     let noPrazo = false;
     if (dtOc && prevAtual) {
-      const dataMinima = addWorkdays(dtOc, sla, holidaySet);
+      const dataMinima = addWorkdays(dtOc, sla, feriadosEntrega);
       noPrazo = Boolean(dataMinima && dataMinima.getTime() < prevAtual.getTime());
     }
 
     let foiEntregue = false;
     if (numNfNum > 0 && dtNfDate) {
-      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, holidaySet), P.diasEntregaPresumida);
+      const dataMaxima = addCalendarDays(addWorkdays(dtNfDate, sla, feriadosEntrega), P.diasEntregaPresumida);
       foiEntregue = Boolean(dataMaxima && dataMaxima.getTime() < today.getTime());
     }
 
@@ -1196,7 +1222,7 @@ export function processFollowUpBatch(csvRows, context) {
     } else if (isParcial && numNfNum > 0) {
       slug = 'desc_entrega_parcial';
       const transito = carrierCat === 'em_transito' && rastreio.previsao
-        ? `, em transito com previsao para ${formatShortBRDate(carrierLate ? addWorkdays(today, 1, holidaySet) : rastreio.previsao)}`
+        ? `, em transito com previsao para ${formatShortBRDate(carrierLate ? addWorkdays(today, 1, feriadosEntrega) : rastreio.previsao)}`
         : '';
       const head = delivered
         ? preencher(P.txtParcialEntregue, { em_data: em(deliveredAt), nf: nfRef })
@@ -1374,7 +1400,7 @@ export function processFollowUpBatch(csvRows, context) {
           : null,
         alertas,
         hasOcorrencia: alertas.length > 0,
-        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem, desde: numNfNum === 0 && voltaEstoque ? formatShortBRDate(voltaEstoque) : '' } : null,
+        prazo: totvsRow ? { dias: sla, faturar: numNfNum > 0 ? 0 : diasFaturar, fonte: prazoFonte, origem: prazoOrigem, feriados: feriadosNoPrazo, desde: numNfNum === 0 && voltaEstoque ? formatShortBRDate(voltaEstoque) : '' } : null,
         unchanged,
         editedByUser: false
       }

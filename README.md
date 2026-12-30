@@ -21,7 +21,7 @@ Aplicação web client-side (HTML, CSS e JavaScript puro) para triagem, cruzamen
 - **Modo offline (arquivo único):** abra `dist/gtplan-followup.html` diretamente no navegador.
 - **Servidor local:** execute `start.bat` (ou `node server.mjs`) e acesse `http://127.0.0.1:4173/`.
 - **Gerar bundle após alterações em `src/`:** `node build.mjs`
-- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs tests/regras.test.mjs tests/relevancia.test.mjs`
+- **Rodar testes automatizados:** `node --test tests/engine.test.mjs tests/depara-cloud.test.mjs tests/logistica.test.mjs tests/vinculos-export.test.mjs tests/prazos-uf.test.mjs tests/regras.test.mjs tests/relevancia.test.mjs tests/feriados.test.mjs`
 
 ## Regras personalizadas
 
@@ -75,6 +75,22 @@ transportadora está na lista das que contam como capital (ex.: MEDICALOG). O re
 A tabela é editada ou importada em *Configurações → Prazos e feriados* e vai para a nuvem da equipe. Pedido **sem NF** soma antes o
 prazo interno para faturar (1 dia útil, editável na mesma tela), para todos os clientes. Passe o mouse na
 **Nova Prev. Entrega** para ver o prazo usado e de onde ele veio.
+
+## Feriados
+
+Em *Configurações → Prazos e feriados*, cada feriado tem uma abrangência:
+
+| Abrangência | Vale para |
+| --- | --- |
+| Nacional | todos os pedidos |
+| Estadual | entregas no estado |
+| Municipal | entregas na cidade (coluna `Cidade` da aba Bimestre); sem cidade informada, não é considerado |
+
+- Datas cadastradas antes desta separação ficam como nacionais. A tela marca as que não são feriado nacional de lei; use **Mudar**
+  para passar a estadual ou municipal.
+- Os dias **para faturar** seguem os feriados do local de onde a CBS fatura (na mesma tela). Sem local, contam só os nacionais.
+- Na planilha de prazos, as colunas `Nome`, `UF` e `Cidade` à direita de `Feriados` são opcionais: sem UF é nacional.
+- Passe o mouse na **Nova Prev. Entrega** para ver os feriados estaduais e municipais que pesaram na data.
 
 ## Rastreio da transportadora (aba Bimestre)
 

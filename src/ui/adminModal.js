@@ -1,11 +1,12 @@
 import { INTENT_SLUGS, normalizeText } from '../core/motiveResolver.js';
-import { formatShortBRDate, todayUtc } from '../core/dates.js';
+import { formatBRDate, formatShortBRDate, parseAnyDate, todayUtc } from '../core/dates.js';
 import { parseCsvLine } from '../core/csv.js';
 import { readWorkbookSheets, rowsToObjects } from '../core/xlsxReader.js';
 import { baseDeParaKey, resolveCbsMultipliers } from '../core/ruleEngine.js';
 import { buildDeParaExport } from '../core/deparaExport.js';
 import { buildXlsx } from '../core/xlsxWriter.js';
-import { DEFAULT_PRAZOS_UF, UFS, parseDias, parseDiasFaturar, parsePrazosSheets } from '../core/prazosUf.js';
+import { chaveRegional, juntarRegionais, nomeNacional } from '../core/feriados.js';
+import { DEFAULT_PRAZOS_UF, UFS, normalizeCidade, parseDias, parseDiasFaturar, parsePrazosSheets } from '../core/prazosUf.js';
 import { newId } from '../storage/repository.js';
 import { DEFAULT_PARAMETROS, getParametros } from '../core/parametros.js';
 import { BASES_EDITAVEIS, BasesEditor } from './basesEditor.js';
@@ -20,6 +21,8 @@ function esc(val) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+const brDate = (iso) => formatBRDate(parseAnyDate(iso)) || iso;
 
 export class AdminModalController {
   constructor({
@@ -38,6 +41,7 @@ export class AdminModalController {
     getBaseOriginal,
     previaRegra,
     contarRegras,
+    getCidades,
     cloud
   }) {
     this.backdropEl = backdropEl;
@@ -52,6 +56,7 @@ export class AdminModalController {
     this.onResetConfig = onResetConfig;
     this.showToast = showToast;
     this.cloud = cloud || null;
+    this.getCidades = getCidades || null;
     this.getTotvsDescByCbs = getTotvsDescByCbs || null;
 
     this.regrasTab = new RegrasTab({ getConfig, getMotiveResolver, onConfigChanged, showToast, previaRegra, contarRegras });
@@ -69,6 +74,8 @@ export class AdminModalController {
     this.explorerItemFilter = 'all'; // all | manual | conflict | hidden
     this.editingDeParaKey = null;
     this.editingMultCbs = null;
+    this.editingFeriado = null; // chave do feriado aberto no formulário
+    this.tipoFeriado = 'nacional';
 
     this._bindEvents();
   }
@@ -93,6 +100,7 @@ export class AdminModalController {
       return;
     }
     this.activeTab = tab;
+    this.editingFeriado = null;
     this.prefillDePara = prefillDePara;
     this.backdropEl.classList.remove('hidden');
     this.render();
@@ -289,7 +297,6 @@ export class AdminModalController {
   _renderRulesTab() {
     const config = this.getConfig();
     const rules = config.clientRules || { enableLegacyExceptions: true, byClient: {}, byEstab: {} };
-    const holidays = config.holidays || [];
 
     const clientEntries = Object.entries(rules.byClient || {});
     const estabEntries = Object.entries(rules.byEstab || {});
@@ -352,16 +359,7 @@ export class AdminModalController {
         </div>
       </div>
 
-      <div>
-        <strong>Feriados</strong> <span class="sub-line">(não contam como dia útil no cálculo da previsão de entrega)</span>
-        <form id="form-add-holiday" class="combo-row" style="margin-top:8px;max-width:340px;">
-          <input type="date" name="date" class="cell-input" required />
-          <button type="submit" class="btn btn-primary">+ Feriado</button>
-        </form>
-        <div class="chip-stack" style="margin-top:8px;">
-          ${holidays.length === 0 ? '<span class="sub-line">Nenhum feriado cadastrado.</span>' : holidays.map((h) => `<span class="chip chip-neutral mono">${esc(h)} <button type="button" style="border:none;background:none;cursor:pointer;font-weight:bold;" data-del-holiday="${esc(h)}">×</button></span>`).join('')}
-        </div>
-      </div>
+      ${this._feriadosHtml(config)}
     `;
 
     this._bindPrazosUf(config);
@@ -401,24 +399,179 @@ export class AdminModalController {
       });
     });
 
-    this.bodyEl.querySelector('#form-add-holiday').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const dt = new FormData(e.target).get('date');
-      if (!dt) return;
-      if (!config.holidays.includes(dt)) {
-        config.holidays.push(dt);
-        config.holidays.sort();
-        await this.onConfigChanged(config, true);
-        this.render();
-      }
+    this._bindFeriados(config);
+  }
+
+  /** Feriados separados em nacionais, estaduais e municipais. */
+  _feriadosHtml(config) {
+    const nacionais = config.holidays || [];
+    const regionais = config.feriadosRegionais || [];
+    const itens = [
+      ...nacionais.map((data) => ({ tipo: 'nacional', chave: data, data, uf: '', cidade: '', nome: nomeNacional(data) })),
+      ...juntarRegionais(regionais).map((f) => ({ ...f, tipo: f.cidade ? 'municipal' : 'estadual', chave: chaveRegional(f) }))
+    ];
+    const ed = itens.find((f) => f.chave === this.editingFeriado) || null;
+    const tipo = ed?.tipo || this.tipoFeriado;
+    const conferir = itens.filter((f) => f.tipo === 'nacional' && !f.nome).length;
+    const local = config.localFaturamento || {};
+    const opcoesUf = (atual, vazio) => `<option value="">${vazio}</option>${UFS.map((s) => `<option ${s === atual ? 'selected' : ''}>${s}</option>`).join('')}`;
+    const linha = (f) => `<tr${ed === f ? ' style="outline:2px solid var(--cbs-azul-700);outline-offset:-2px;"' : ''}>
+        <td class="mono">${esc(brDate(f.data))}</td>
+        <td>${f.tipo === 'nacional' ? 'Todo o país' : esc(f.cidade ? `${f.cidade} / ${f.uf}` : f.uf)}</td>
+        <td>${esc(f.nome) || (f.tipo === 'nacional' ? '<span class="chip chip-warn">Conferir: não é feriado nacional de lei</span>' : '-')}</td>
+        <td style="white-space:nowrap;"><button type="button" class="btn btn-xs" data-edit-feriado="${esc(f.chave)}">Mudar</button>
+          <button type="button" class="btn btn-xs btn-danger-ghost" data-del-feriado="${esc(f.chave)}">Remover</button></td></tr>`;
+    const grupo = (t, titulo) => {
+      const lista = itens.filter((f) => f.tipo === t);
+      return `<tr><th colspan="4" scope="rowgroup" style="text-align:left;padding:10px 12px 4px;">${titulo} (${lista.length})</th></tr>
+        ${lista.map(linha).join('') || '<tr><td colspan="4" style="color:var(--text-muted);">Nenhum cadastrado.</td></tr>'}`;
+    };
+    return `
+      <div id="feriados">
+        <strong>Feriados</strong>
+        <div class="sub-line">Não contam como dia útil. O nacional vale para todos os pedidos; o estadual, só para entregas no estado; o municipal, só para entregas na cidade (coluna Cidade da aba Bimestre).</div>
+        ${conferir ? `<div class="callout" style="margin-top:8px;">${conferir === 1 ? '1 data está' : `${conferir} datas estão`} como nacional, mas não ${conferir === 1 ? 'é feriado nacional' : 'são feriados nacionais'} de lei. Se for estadual ou municipal, clique em <strong>Mudar</strong>.</div>` : ''}
+        <form id="form-feriado" class="form-grid" style="margin-top:8px;">
+          <div class="form-field">
+            <label for="fer-data">Data</label>
+            <input id="fer-data" type="date" name="data" required value="${esc(ed?.data || '')}" />
+          </div>
+          <div class="form-field">
+            <label for="fer-tipo">Abrangência</label>
+            <select id="fer-tipo" name="tipo">
+              ${[['nacional', 'Nacional'], ['estadual', 'Estadual'], ['municipal', 'Municipal']].map(([v, l]) => `<option value="${v}" ${v === tipo ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-field" data-so="estadual municipal">
+            <label for="fer-uf">Estado</label>
+            <select id="fer-uf" name="uf">${opcoesUf(ed?.uf, 'Escolha')}</select>
+          </div>
+          <div class="form-field" data-so="municipal">
+            <label for="fer-cidade">Cidade</label>
+            <input id="fer-cidade" name="cidade" list="lista-cidades" autocomplete="off" value="${esc(ed?.cidade || '')}" placeholder="Ex.: Campinas" />
+            <datalist id="lista-cidades"></datalist>
+          </div>
+          <div class="form-field" data-so="estadual municipal">
+            <label for="fer-nome">Nome (opcional)</label>
+            <input id="fer-nome" name="nome" value="${esc(ed && ed.tipo !== 'nacional' ? ed.nome || '' : '')}" placeholder="Ex.: Aniversário da cidade" />
+          </div>
+          <button type="submit" class="btn btn-primary">${ed ? 'Salvar mudança' : '+ Feriado'}</button>
+          ${ed ? '<button type="button" class="btn btn-ghost" id="fer-cancelar">Cancelar</button>' : ''}
+        </form>
+        <div style="margin-top:10px;max-height:300px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
+          <table class="triage-table">
+            <thead><tr><th>Data</th><th>Onde vale</th><th>Feriado</th><th></th></tr></thead>
+            <tbody>${grupo('nacional', 'Nacionais')}${grupo('estadual', 'Estaduais')}${grupo('municipal', 'Municipais')}</tbody>
+          </table>
+        </div>
+        <form id="form-local-faturamento" class="form-grid" style="margin-top:12px;">
+          <div class="form-field">
+            <label for="fat-uf">Estado de onde a CBS fatura</label>
+            <select id="fat-uf" name="uf">${opcoesUf(local.uf, 'Não informado')}</select>
+          </div>
+          <div class="form-field">
+            <label for="fat-cidade">Cidade de onde a CBS fatura</label>
+            <input id="fat-cidade" name="cidade" value="${esc(local.cidade || '')}" />
+          </div>
+          <button type="submit" class="btn">Salvar local</button>
+        </form>
+        <div class="sub-line">Os dias para faturar (pedido sem NF) seguem os feriados deste local. Sem ele, contam só os nacionais.</div>
+      </div>`;
+  }
+
+  _bindFeriados(config) {
+    const $ = (sel) => this.bodyEl.querySelector(sel);
+    const form = $('#form-feriado');
+    const semUf = (cidade) => String(cidade || '').replace(/\s*[-/]\s*[A-Za-z]{2}\s*$/, '').trim().toUpperCase();
+    const cidadesDoEstado = (uf) => {
+      const capital = config.prazosUF?.ufs?.[uf]?.capital || DEFAULT_PRAZOS_UF.ufs[uf]?.capital;
+      const dosPedidos = (this.getCidades?.() || []).filter((c) => new RegExp(`[-/]\\s*${uf}\\s*$`, 'i').test(c)).map(semUf);
+      return { dosPedidos, todas: [...new Set([capital, ...dosPedidos].filter(Boolean))].sort() };
+    };
+    const ajustar = () => {
+      const { tipo, uf, cidade } = form.elements;
+      form.querySelectorAll('[data-so]').forEach((el) => {
+        el.style.display = el.dataset.so.split(' ').includes(tipo.value) ? '' : 'none';
+      });
+      uf.required = tipo.value !== 'nacional';
+      cidade.required = tipo.value === 'municipal';
+      $('#lista-cidades').innerHTML = uf.value ? cidadesDoEstado(uf.value).todas.map((c) => `<option value="${esc(c)}"></option>`).join('') : '';
+    };
+    form.elements.tipo.addEventListener('change', ajustar);
+    form.elements.uf.addEventListener('change', ajustar);
+    ajustar();
+
+    const salvar = async (msg, tipoMsg = 'success') => {
+      this.editingFeriado = null;
+      await this.onConfigChanged(config, true);
+      this.showToast(msg, tipoMsg);
+      this.render();
+    };
+    // Tira o feriado de onde ele estiver (a chave do nacional é a própria data)
+    const semFeriado = (chave) => ({
+      holidays: (config.holidays || []).filter((h) => h !== chave),
+      feriadosRegionais: (config.feriadosRegionais || []).filter((f) => chaveRegional(f) !== chave)
     });
 
-    this.bodyEl.querySelectorAll('[data-del-holiday]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        config.holidays = config.holidays.filter((h) => h !== btn.dataset.delHoliday);
-        await this.onConfigChanged(config, true);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(form));
+      const { data, tipo } = fd;
+      const novo = { data, uf: fd.uf, cidade: tipo === 'municipal' ? semUf(fd.cidade) : '', nome: String(fd.nome || '').trim() };
+      if (tipo === 'municipal' && !novo.cidade) {
+        form.elements.cidade.focus();
+        this.showToast('Informe a cidade do feriado municipal.', 'error');
+        return;
+      }
+      const resto = semFeriado(this.editingFeriado);
+      if (resto.holidays.includes(data)) {
+        this.showToast(`${brDate(data)} já está nos nacionais e vale para todos. Para trocar a abrangência, clique em Mudar na lista.`, 'error');
+        return;
+      }
+      if (tipo !== 'nacional' && resto.feriadosRegionais.some((f) => chaveRegional(f) === chaveRegional(novo))) {
+        this.showToast('Este feriado já está cadastrado.', 'error');
+        return;
+      }
+      config.holidays = tipo === 'nacional' ? [...resto.holidays, data].sort() : resto.holidays;
+      config.feriadosRegionais = tipo === 'nacional' ? resto.feriadosRegionais : juntarRegionais(resto.feriadosRegionais, [novo]);
+      this.tipoFeriado = tipo;
+
+      const { dosPedidos } = cidadesDoEstado(novo.uf);
+      const semPedido = novo.cidade && dosPedidos.length && !dosPedidos.some((c) => normalizeCidade(c) === normalizeCidade(novo.cidade));
+      if (semPedido) await salvar(`Feriado salvo. Nenhum pedido carregado é de ${novo.cidade}/${novo.uf}: confira se o nome está como na aba Bimestre.`, 'info');
+      else await salvar('Feriado salvo e prazos recalculados.');
+    });
+
+    $('#fer-cancelar')?.addEventListener('click', () => {
+      this.editingFeriado = null;
+      this.render();
+    });
+    this.bodyEl.querySelectorAll('[data-edit-feriado]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingFeriado = btn.dataset.editFeriado;
         this.render();
+        const tipo = this.bodyEl.querySelector('#fer-tipo');
+        tipo.scrollIntoView({ block: 'center' });
+        tipo.focus();
       });
+    });
+    this.bodyEl.querySelectorAll('[data-del-feriado]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        Object.assign(config, semFeriado(btn.dataset.delFeriado));
+        await salvar('Feriado removido e prazos recalculados.');
+      });
+    });
+
+    $('#form-local-faturamento').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const [uf, cidade] = [fd.get('uf'), semUf(fd.get('cidade'))];
+      if (cidade && !uf) {
+        this.showToast('Escolha também o estado de onde a CBS fatura.', 'error');
+        return;
+      }
+      config.localFaturamento = uf ? { uf, cidade } : null;
+      await salvar('Local de faturamento salvo e prazos recalculados.');
     });
   }
 
@@ -506,7 +659,7 @@ export class AdminModalController {
             Importar planilha de prazos
             <input type="file" id="inp-prazos-uf" accept=".xlsx,.xlsm" style="display:none;" />
           </label>
-          <span class="sub-line">Colunas UF, Capital, Dias úteis capital e Dias úteis interior. Os feriados da planilha são somados aos daqui.</span>
+          <span class="sub-line">Colunas UF, Capital, Dias úteis capital e Dias úteis interior. Os feriados da planilha são somados aos daqui: ao lado da coluna Feriados, as colunas UF e Cidade (opcionais) dizem se é estadual ou municipal.</span>
         </div>
         <form id="form-prazos-uf" novalidate style="margin-top:8px;">
           <div style="max-height:260px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
@@ -595,10 +748,16 @@ export class AdminModalController {
         diasFaturar: lido.diasFaturar ?? atual.diasFaturar
       };
       const antes = new Set(config.holidays || []);
-      const novos = lido.feriados.filter((f) => !antes.has(f));
+      const regionais = juntarRegionais(config.feriadosRegionais || []);
+      // Data já separada como estadual/municipal não volta a ser nacional só porque a planilha não diz a UF
+      const separadas = new Set(regionais.map((f) => f.data));
+      const mantidas = lido.feriados.filter((f) => !antes.has(f) && separadas.has(f) && !nomeNacional(f));
+      const novos = lido.feriados.filter((f) => !antes.has(f) && !mantidas.includes(f));
       config.holidays = [...antes, ...novos].sort();
+      config.feriadosRegionais = juntarRegionais(regionais, lido.feriadosRegionais);
+      const novosRegionais = config.feriadosRegionais.length - regionais.length;
       await this.onConfigChanged(config, true);
-      this.showToast(`Prazos de ${n} estados importados e ${novos.length} feriados novos.`, 'success');
+      this.showToast(`Prazos de ${n} estados importados. Feriados novos: ${novos.length} nacionais e ${novosRegionais} estaduais/municipais.${mantidas.length ? ` ${mantidas.length} já separados por estado ou cidade ficaram como estavam.` : ''}`, 'success');
       this.render();
     });
   }

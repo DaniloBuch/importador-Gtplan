@@ -92,9 +92,10 @@ export function parseDiasFaturar(val) {
 
 /**
  * Lê a planilha de prazos em qualquer aba: tabela "UF | Capital | Dias úteis capital | Dias úteis interior",
- * lista "Transportadoras que contam como capital", "Prazo interno para faturar" e coluna "Feriados".
+ * lista "Transportadoras que contam como capital", "Prazo interno para faturar" e coluna "Feriados"
+ * (com "Nome", "UF" e "Cidade" opcionais à direita dela: sem UF = nacional, só UF = estadual, UF + cidade = municipal).
  * @param {Object<string, {excelRowNum:number, cells:any[]}[]>} sheetsRaw saída de readWorkbookSheets
- * @returns {{ufs:Object, transportadorasCapital:string[]|null, diasFaturar:number|null, feriados:string[], erros:string[]}}
+ * @returns {{ufs:Object, transportadorasCapital:string[]|null, diasFaturar:number|null, feriados:string[], feriadosRegionais:Object[], erros:string[]}}
  */
 export function parsePrazosSheets(sheetsRaw = {}) {
   for (const rows of Object.values(sheetsRaw)) {
@@ -113,11 +114,19 @@ export function parsePrazosSheets(sheetsRaw = {}) {
       transportadora: head.findIndex((t) => t.startsWith('transportadora')),
       feriados: head.findIndex((t) => t.startsWith('feriado'))
     };
+    // As colunas do feriado ficam à direita da data (a "UF" da tabela de prazos é outra)
+    const depois = (teste) => (col.feriados < 0 ? -1 : head.findIndex((t, i) => i > col.feriados && i !== col.uf && teste(t)));
+    const colFeriado = {
+      nome: depois((t) => t.startsWith('nome')),
+      uf: depois((t) => t === 'uf' || t.startsWith('estado')),
+      cidade: depois((t) => t.startsWith('cidade') || t.startsWith('municipio'))
+    };
     const text = (row, i) => (i < 0 ? '' : String(row.cells[i] ?? '').trim());
 
     const ufs = {};
     const erros = [];
     const feriados = new Set();
+    const feriadosRegionais = [];
     for (const row of rows.slice(headIdx + 1)) {
       const sigla = text(row, col.uf).toUpperCase();
       if (sigla) {
@@ -136,8 +145,14 @@ export function parsePrazosSheets(sheetsRaw = {}) {
       const feriado = text(row, col.feriados);
       if (feriado) {
         const d = parseAnyDate(feriado);
-        if (d) feriados.add(toIsoKey(d));
-        else erros.push(`linha ${row.excelRowNum}: feriado "${feriado}" não é uma data`);
+        const ufTexto = text(row, colFeriado.uf).toUpperCase();
+        const ufFeriado = ['BR', 'NACIONAL', '-'].includes(ufTexto) ? '' : ufTexto;
+        const cidade = text(row, colFeriado.cidade).toUpperCase();
+        if (!d) erros.push(`linha ${row.excelRowNum}: feriado "${feriado}" não é uma data`);
+        else if (ufFeriado && !UFS.includes(ufFeriado)) erros.push(`linha ${row.excelRowNum}: feriado com estado "${ufFeriado}", que não existe`);
+        else if (cidade && !ufFeriado) erros.push(`linha ${row.excelRowNum}: feriado de ${cidade} sem a UF`);
+        else if (ufFeriado) feriadosRegionais.push({ data: toIsoKey(d), uf: ufFeriado, cidade, nome: text(row, colFeriado.nome) });
+        else feriados.add(toIsoKey(d));
       }
     }
 
@@ -161,7 +176,7 @@ export function parsePrazosSheets(sheetsRaw = {}) {
       if (diasFaturar === null) erros.push(`linha ${row.excelRowNum}: prazo interno para faturar inválido`);
       break;
     }
-    return { ufs, transportadorasCapital, diasFaturar, feriados: [...feriados].sort(), erros };
+    return { ufs, transportadorasCapital, diasFaturar, feriados: [...feriados].sort(), feriadosRegionais, erros };
   }
-  return { ufs: {}, transportadorasCapital: null, diasFaturar: null, feriados: [], erros: [] };
+  return { ufs: {}, transportadorasCapital: null, diasFaturar: null, feriados: [], feriadosRegionais: [], erros: [] };
 }
