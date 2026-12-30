@@ -4226,7 +4226,7 @@ return { DEFAULT_PRAZOS_UF, UFS, normalizeCidade, parseDias, parseDiasFaturar, p
 })();
 
 // === src/core/feriados.js ===
-const { chaveRegional, criarCalendario, juntarRegionais, localDoFeriado, nomeNacional } = (() => {
+const { chaveRegional, criarCalendario, incluirLista, juntarRegionais, lerListaFeriados, localDoFeriado, nomeNacional } = (() => {
 /**
  * feriados.js
  * Feriados separados por abrangência: nacional, estadual (UF) e municipal (UF + cidade).
@@ -4235,6 +4235,7 @@ const { chaveRegional, criarCalendario, juntarRegionais, localDoFeriado, nomeNac
  * continuam funcionando). Estaduais e municipais ficam em config.feriadosRegionais:
  *   [{ data: 'aaaa-mm-dd', uf: 'SP', cidade: '' | 'SAO PAULO', nome: '' }]   cidade vazia = estado todo
  */
+
 
 
 const siglaDe = (uf) => String(uf ?? '').trim().toUpperCase();
@@ -4322,13 +4323,72 @@ function nomeNacional(iso) {
   return iso === toIsoKey(addCalendarDays(pascoa(Number(String(iso).slice(0, 4))), -2)) ? 'Sexta-feira Santa' : '';
 }
 
+/**
+ * Lê uma lista colada do Excel (colunas separadas por tabulação ou ";"):
+ * Data | Esfera | UF | Cidade/Abrangência | Nome do Feriado. Com cabeçalho, a ordem das colunas é livre.
+ * @returns {{nacionais:string[], regionais:Array, erros:string[]}}
+ */
+function lerListaFeriados(texto) {
+  const linhas = String(texto ?? '').split(/\r?\n/)
+    .map((l, i) => ({ n: i + 1, cels: l.split(l.includes('\t') ? '\t' : ';').map((c) => c.trim().replace(/^"(.*)"$/, '$1')) }))
+    .filter((l) => l.cels.some(Boolean));
+  let col = { data: 0, esfera: 1, uf: 2, cidade: 3, nome: 4 };
+  const head = (linhas[0]?.cels || []).map(normalizeText);
+  if (head.includes('data')) {
+    const achar = (...inicios) => head.findIndex((t) => inicios.some((x) => t.startsWith(x)));
+    col = { data: head.indexOf('data'), esfera: achar('esfera', 'abrangencia', 'tipo'), uf: achar('uf', 'estado'), cidade: achar('cidade', 'municipio'), nome: achar('nome', 'feriado') };
+    linhas.shift();
+  }
+
+  const nacionais = new Set();
+  const regionais = [];
+  const erros = [];
+  for (const { n, cels } of linhas) {
+    const cel = (k) => cels[col[k]] || '';
+    const d = parseAnyDate(cel('data'));
+    let uf = siglaDe(cel('uf'));
+    if (['BR', 'BRASIL', 'NACIONAL', '-'].includes(uf)) uf = '';
+    let esfera = normalizeText(cel('esfera'));
+    if (!esfera) esfera = !uf ? 'nacional' : cel('cidade') ? 'municipal' : 'estadual';
+    const cidade = esfera === 'municipal' ? cel('cidade').replace(/\s*[-/]\s*[A-Za-z]{2}$/, '').toUpperCase() : '';
+
+    if (!d) erros.push(`linha ${n}: "${cel('data')}" não é uma data`);
+    else if (!['nacional', 'estadual', 'distrital', 'municipal'].includes(esfera)) erros.push(`linha ${n}: esfera "${cel('esfera')}" não reconhecida`);
+    else if (esfera === 'nacional') nacionais.add(toIsoKey(d));
+    else if (!UFS.includes(uf)) erros.push(`linha ${n}: estado "${cel('uf')}" não existe`);
+    else if (esfera === 'municipal' && !cidade) erros.push(`linha ${n}: feriado municipal sem cidade`);
+    else regionais.push({ data: toIsoKey(d), uf, cidade, nome: cel('nome') });
+  }
+  return { nacionais: [...nacionais].sort(), regionais, erros };
+}
+
+/**
+ * Soma a lista lida ao que já está cadastrado. Repetido não entra de novo, nem o regional que cai em data nacional.
+ * @returns {{holidays:string[], feriadosRegionais:Array, novos:{nacional:number, estadual:number, municipal:number}, ignorados:number}}
+ */
+function incluirLista(config, lido) {
+  const antesNac = new Set(config.holidays || []);
+  const antesReg = juntarRegionais(config.feriadosRegionais || []);
+  const holidays = [...new Set([...antesNac, ...lido.nacionais])].sort();
+  const nacionais = new Set(holidays);
+  const feriadosRegionais = juntarRegionais(antesReg, lido.regionais.filter((f) => !nacionais.has(f.data)));
+  const municipais = (l) => l.filter((f) => f.cidade).length;
+  const novos = {
+    nacional: holidays.length - antesNac.size,
+    municipal: municipais(feriadosRegionais) - municipais(antesReg)
+  };
+  novos.estadual = feriadosRegionais.length - antesReg.length - novos.municipal;
+  const total = lido.nacionais.length + lido.regionais.length;
+  return { holidays, feriadosRegionais, novos, ignorados: total - novos.nacional - novos.estadual - novos.municipal };
+}
+
 /** "Aniversário (SAO PAULO/SP)", "SP" etc. */
 function localDoFeriado(f) {
   const lugar = f.cidade ? `${f.cidade}/${siglaDe(f.uf)}` : siglaDe(f.uf);
   return f.nome ? `${f.nome} (${lugar})` : lugar;
 }
 
-return { chaveRegional, criarCalendario, juntarRegionais, localDoFeriado, nomeNacional };
+return { chaveRegional, criarCalendario, incluirLista, juntarRegionais, lerListaFeriados, localDoFeriado, nomeNacional };
 })();
 
 // === src/core/baseEdits.js ===
@@ -9245,6 +9305,15 @@ class AdminModalController {
           <button type="submit" class="btn btn-primary">${ed ? 'Salvar mudança' : '+ Feriado'}</button>
           ${ed ? '<button type="button" class="btn btn-ghost" id="fer-cancelar">Cancelar</button>' : ''}
         </form>
+        <details style="margin-top:10px;">
+          <summary style="cursor:pointer;">Colar uma lista de feriados</summary>
+          <form id="form-lista-feriados" style="margin-top:8px;">
+            <label class="sub-line" for="fer-lista">Copie do Excel e cole aqui, nesta ordem: Data, Esfera (Nacional, Estadual ou Municipal), UF, Cidade, Nome. Com cabeçalho, a ordem é livre.</label>
+            <textarea id="fer-lista" class="cell-input" rows="6" style="width:100%;margin-top:6px;" spellcheck="false"></textarea>
+            <div id="fer-lista-previa" class="sub-line" aria-live="polite" style="margin:6px 0;"></div>
+            <button type="submit" class="btn btn-primary" disabled>Incluir lista</button>
+          </form>
+        </details>
         <div style="margin-top:10px;max-height:300px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
           <table class="triage-table">
             <thead><tr><th>Data</th><th>Onde vale</th><th>Feriado</th><th></th></tr></thead>
@@ -9327,6 +9396,33 @@ class AdminModalController {
       const semPedido = novo.cidade && dosPedidos.length && !dosPedidos.some((c) => normalizeCidade(c) === normalizeCidade(novo.cidade));
       if (semPedido) await salvar(`Feriado salvo. Nenhum pedido carregado é de ${novo.cidade}/${novo.uf}: confira se o nome está como na aba Bimestre.`, 'info');
       else await salvar('Feriado salvo e prazos recalculados.');
+    });
+
+    const formLista = $('#form-lista-feriados');
+    const lerLista = () => {
+      const lido = lerListaFeriados($('#fer-lista').value);
+      return { ...lido, ...incluirLista(config, lido) };
+    };
+    const resumo = ({ novos }) => `${novos.nacional} nacionais, ${novos.estadual} estaduais e ${novos.municipal} municipais`;
+    $('#fer-lista').addEventListener('input', () => {
+      const r = lerLista();
+      const soma = r.novos.nacional + r.novos.estadual + r.novos.municipal;
+      // Com erro não inclui nada: um feriado faltando passaria despercebido
+      formLista.querySelector('button').disabled = !soma || r.erros.length > 0;
+      const mais = r.erros.length > 5 ? ` e mais ${r.erros.length - 5}` : '';
+      $('#fer-lista-previa').textContent = r.erros.length
+        ? `Corrija antes de incluir: ${r.erros.slice(0, 5).join('; ')}${mais}.`
+        : $('#fer-lista').value.trim()
+          ? `Vai incluir ${resumo(r)}.${r.ignorados ? ` ${r.ignorados} ficam de fora: já cadastrados, repetidos ou em data de feriado nacional.` : ''}`
+          : '';
+    });
+    formLista.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = lerLista();
+      if (r.erros.length) return;
+      config.holidays = r.holidays;
+      config.feriadosRegionais = r.feriadosRegionais;
+      await salvar(`Feriados incluídos: ${resumo(r)}.`);
     });
 
     $('#fer-cancelar')?.addEventListener('click', () => {

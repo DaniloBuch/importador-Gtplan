@@ -5,7 +5,7 @@ import { readWorkbookSheets, rowsToObjects } from '../core/xlsxReader.js';
 import { baseDeParaKey, resolveCbsMultipliers } from '../core/ruleEngine.js';
 import { buildDeParaExport } from '../core/deparaExport.js';
 import { buildXlsx } from '../core/xlsxWriter.js';
-import { chaveRegional, juntarRegionais, nomeNacional } from '../core/feriados.js';
+import { chaveRegional, incluirLista, juntarRegionais, lerListaFeriados, nomeNacional } from '../core/feriados.js';
 import { DEFAULT_PRAZOS_UF, UFS, normalizeCidade, parseDias, parseDiasFaturar, parsePrazosSheets } from '../core/prazosUf.js';
 import { newId } from '../storage/repository.js';
 import { DEFAULT_PARAMETROS, getParametros } from '../core/parametros.js';
@@ -458,6 +458,15 @@ export class AdminModalController {
           <button type="submit" class="btn btn-primary">${ed ? 'Salvar mudança' : '+ Feriado'}</button>
           ${ed ? '<button type="button" class="btn btn-ghost" id="fer-cancelar">Cancelar</button>' : ''}
         </form>
+        <details style="margin-top:10px;">
+          <summary style="cursor:pointer;">Colar uma lista de feriados</summary>
+          <form id="form-lista-feriados" style="margin-top:8px;">
+            <label class="sub-line" for="fer-lista">Copie do Excel e cole aqui, nesta ordem: Data, Esfera (Nacional, Estadual ou Municipal), UF, Cidade, Nome. Com cabeçalho, a ordem é livre.</label>
+            <textarea id="fer-lista" class="cell-input" rows="6" style="width:100%;margin-top:6px;" spellcheck="false"></textarea>
+            <div id="fer-lista-previa" class="sub-line" aria-live="polite" style="margin:6px 0;"></div>
+            <button type="submit" class="btn btn-primary" disabled>Incluir lista</button>
+          </form>
+        </details>
         <div style="margin-top:10px;max-height:300px;overflow:auto;border:1px solid var(--border-soft);border-radius:8px;">
           <table class="triage-table">
             <thead><tr><th>Data</th><th>Onde vale</th><th>Feriado</th><th></th></tr></thead>
@@ -540,6 +549,33 @@ export class AdminModalController {
       const semPedido = novo.cidade && dosPedidos.length && !dosPedidos.some((c) => normalizeCidade(c) === normalizeCidade(novo.cidade));
       if (semPedido) await salvar(`Feriado salvo. Nenhum pedido carregado é de ${novo.cidade}/${novo.uf}: confira se o nome está como na aba Bimestre.`, 'info');
       else await salvar('Feriado salvo e prazos recalculados.');
+    });
+
+    const formLista = $('#form-lista-feriados');
+    const lerLista = () => {
+      const lido = lerListaFeriados($('#fer-lista').value);
+      return { ...lido, ...incluirLista(config, lido) };
+    };
+    const resumo = ({ novos }) => `${novos.nacional} nacionais, ${novos.estadual} estaduais e ${novos.municipal} municipais`;
+    $('#fer-lista').addEventListener('input', () => {
+      const r = lerLista();
+      const soma = r.novos.nacional + r.novos.estadual + r.novos.municipal;
+      // Com erro não inclui nada: um feriado faltando passaria despercebido
+      formLista.querySelector('button').disabled = !soma || r.erros.length > 0;
+      const mais = r.erros.length > 5 ? ` e mais ${r.erros.length - 5}` : '';
+      $('#fer-lista-previa').textContent = r.erros.length
+        ? `Corrija antes de incluir: ${r.erros.slice(0, 5).join('; ')}${mais}.`
+        : $('#fer-lista').value.trim()
+          ? `Vai incluir ${resumo(r)}.${r.ignorados ? ` ${r.ignorados} ficam de fora: já cadastrados, repetidos ou em data de feriado nacional.` : ''}`
+          : '';
+    });
+    formLista.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = lerLista();
+      if (r.erros.length) return;
+      config.holidays = r.holidays;
+      config.feriadosRegionais = r.feriadosRegionais;
+      await salvar(`Feriados incluídos: ${resumo(r)}.`);
     });
 
     $('#fer-cancelar')?.addEventListener('click', () => {

@@ -11,7 +11,7 @@ const ORDERED_MODULES = [
   { file: 'src/core/xlsxReader.js', scope: false },
   { file: 'src/core/motiveResolver.js', scope: false },
   { file: 'src/core/prazosUf.js', scope: true, exports: ['DEFAULT_PRAZOS_UF', 'UFS', 'normalizeCidade', 'parseDias', 'parseDiasFaturar', 'parsePrazosSheets', 'resolvePrazoUf'] },
-  { file: 'src/core/feriados.js', scope: true, exports: ['chaveRegional', 'criarCalendario', 'juntarRegionais', 'localDoFeriado', 'nomeNacional'] },
+  { file: 'src/core/feriados.js', scope: true, exports: ['chaveRegional', 'criarCalendario', 'incluirLista', 'juntarRegionais', 'lerListaFeriados', 'localDoFeriado', 'nomeNacional'] },
   { file: 'src/core/baseEdits.js', scope: true, exports: ['CHAVE_BASE', 'excluirDaBase', 'listarBase', 'restaurarNaBase', 'salvarNaBase'] },
   { file: 'src/core/parametros.js', scope: true, exports: ['DEFAULT_PARAMETROS', 'PARAM_DEFS', 'camposInvalidos', 'getParametros', 'lerParametro', 'preencher'] },
   { file: 'src/core/regrasCustom.js', scope: true, exports: ['CAMPOS_REGRA', 'OPERADORES_REGRA', 'VARS_OBSERVACAO', 'compilarRegras', 'descreverRegra', 'operadoresDoCampo', 'textoDaRegra', 'validarRegra'] },

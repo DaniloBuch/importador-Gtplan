@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { criarCalendario, juntarRegionais, nomeNacional } from '../src/core/feriados.js';
+import { criarCalendario, incluirLista, juntarRegionais, lerListaFeriados, nomeNacional } from '../src/core/feriados.js';
 import { DEFAULT_PRAZOS_UF, parsePrazosSheets } from '../src/core/prazosUf.js';
 import { buildXlsx } from '../src/core/xlsxWriter.js';
 import { readWorkbookSheets } from '../src/core/xlsxReader.js';
@@ -38,6 +38,31 @@ test('feriados: as chaves novas vêm vazias e vão para a nuvem', () => {
   const cfg = createDefaultConfig({});
   assert.deepEqual([cfg.feriadosRegionais, cfg.localFaturamento], [[], null]);
   for (const k of ['feriadosRegionais', 'localFaturamento']) assert.ok(SYNCED_SETTING_KEYS.includes(k));
+});
+
+test('feriados: lista colada do Excel', () => {
+  const lido = lerListaFeriados([
+    'Data\tEsfera\tUF\tCidade/Abrangência\tNome do Feriado',
+    '21/04/2027\tNacional\tBR\tBrasil\tTiradentes',
+    '21/04/2027\tDistrital\tDF\tBrasília\tAniversário de Brasília',
+    '30/11/2027\tDistrital\tDF\tBrasília\tDia do Evangélico',
+    '09/07/2027\tEstadual\tSP\tSão Paulo\tRevolução',
+    '08/12/2027\tMunicipal\tMA\tSão Luís\tConceição',
+    '08/12/2027\tMunicipal\tMA\tSão Luís\tConceição', ''
+  ].join('\r\n'));
+  assert.deepEqual(lido.erros, []);
+  const r = incluirLista({ holidays: ['2027-01-01'], feriadosRegionais: [f('2027-07-09', 'SP')] }, lido);
+  assert.deepEqual(r.holidays, ['2027-01-01', '2027-04-21']);
+  assert.deepEqual(r.novos, { nacional: 1, estadual: 1, municipal: 1 });
+  assert.equal(r.ignorados, 3, 'DF em data nacional, SP já cadastrado e São Luís repetido');
+  assert.deepEqual(r.feriadosRegionais.map((x) => `${x.uf}|${x.cidade}`), ['SP|', 'DF|', 'MA|SÃO LUÍS']);
+});
+
+test('feriados: lista colada sem cabeçalho e com erros', () => {
+  assert.deepEqual(lerListaFeriados('25/01/2027;Municipal;SP;São Paulo;Aniversário').regionais, [f('2027-01-25', 'SP', 'SÃO PAULO', 'Aniversário')]);
+  const { erros } = lerListaFeriados('32/01/2027\tNacional\n01/02/2027\tMunicipal\tSP\n01/02/2027\tEstadual\tXX\n01/02/2027\tOutro\tSP');
+  assert.equal(erros.length, 4);
+  assert.match(erros[0], /linha 1/);
 });
 
 test('feriados: planilha com UF e Cidade ao lado da data', async () => {

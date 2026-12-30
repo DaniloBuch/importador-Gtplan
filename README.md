@@ -89,6 +89,8 @@ Em *Configurações → Prazos e feriados*, cada feriado tem uma abrangência:
 - Datas cadastradas antes desta separação ficam como nacionais. A tela marca as que não são feriado nacional de lei; use **Mudar**
   para passar a estadual ou municipal.
 - Os dias **para faturar** seguem os feriados do local de onde a CBS fatura (na mesma tela). Sem local, contam só os nacionais.
+- **Colar uma lista de feriados** inclui vários de uma vez, copiados do Excel (Data, Esfera, UF, Cidade, Nome). A tela mostra antes
+  quantos entram; repetidos e regionais em data de feriado nacional ficam de fora.
 - Na planilha de prazos, as colunas `Nome`, `UF` e `Cidade` à direita de `Feriados` são opcionais: sem UF é nacional.
 - Passe o mouse na **Nova Prev. Entrega** para ver os feriados estaduais e municipais que pesaram na data.
 
