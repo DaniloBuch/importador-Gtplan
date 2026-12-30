@@ -63,7 +63,9 @@ export function createDefaultConfig(seedData) {
     regras: [],             // regras personalizadas, na ordem em que valem (ver core/regrasCustom.js)
     parametros: {},         // só o que foi mudado em relação ao padrão (ver core/parametros.js)
     baseEdits: {},          // edições sobre hospitais, motivos e mapa de motivos (ver core/baseEdits.js)
-    holidays: [],           // ['2026-11-20', '2026-12-25']
+    holidays: [],           // feriados nacionais: ['2026-11-20', '2026-12-25']
+    feriadosRegionais: [],  // estaduais e municipais: [{ data, uf, cidade, nome }] (ver core/feriados.js)
+    localFaturamento: null, // { uf, cidade } de onde os pedidos são faturados; null = só feriados nacionais
     clientRules: {
       enableLegacyExceptions: true,
       byClient: {},

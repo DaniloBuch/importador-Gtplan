@@ -173,6 +173,8 @@ function calcularLinhas(regras = state.config.regras || []) {
     hospitalIdx: state.hospitalIdx,
     motiveResolver: state.motiveResolver,
     holidays: new Set(state.config.holidays || []),
+    feriadosRegionais: state.config.feriadosRegionais || [],
+    localFaturamento: state.config.localFaturamento || null,
     clientRules: state.config.clientRules || {},
     prazosUF: { ...DEFAULT_PRAZOS_UF, ...state.config.prazosUF }, // backup antigo pode não ter a tabela ou algum campo
     regras,
@@ -496,6 +498,8 @@ const adminModal = new AdminModalController({
     }
     return Array.from(s).sort((a, b) => Number(a) - Number(b));
   },
+  // cidades dos pedidos carregados (aba Bimestre), ex.: "MARINGA - PR"
+  getCidades: () => [...new Set(state.totvsIdx?.cidadeByLoja?.values() || [])].sort(),
   onConfigChanged: async (nextConfig, shouldReprocess) => {
     nextConfig.frases = normalizeFrases(nextConfig.frases);
     state.config = await repo.save(nextConfig);

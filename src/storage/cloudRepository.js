@@ -33,7 +33,7 @@ const LS_CLOUD = 'gtplan_cloud_cfg';
 const LS_SESSION = 'gtplan_cloud_session';
 
 /** Chaves de configuração sincronizadas (além dos vínculos De-Para). */
-export const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'clientRules', 'cbsMult', 'deParaHidden', 'prazosUF', 'regras', 'parametros', 'baseEdits'];
+export const SYNCED_SETTING_KEYS = ['motiveOverrides', 'frases', 'holidays', 'feriadosRegionais', 'localFaturamento', 'clientRules', 'cbsMult', 'deParaHidden', 'prazosUF', 'regras', 'parametros', 'baseEdits'];
 
 function lsGet(key) {
   try {
