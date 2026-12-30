@@ -6,8 +6,9 @@
  * continuam funcionando). Estaduais e municipais ficam em config.feriadosRegionais:
  *   [{ data: 'aaaa-mm-dd', uf: 'SP', cidade: '' | 'SAO PAULO', nome: '' }]   cidade vazia = estado todo
  */
-import { addCalendarDays, makeUtcDate, toIsoKey } from './dates.js';
-import { normalizeCidade } from './prazosUf.js';
+import { addCalendarDays, makeUtcDate, parseAnyDate, toIsoKey } from './dates.js';
+import { normalizeText } from './motiveResolver.js';
+import { UFS, normalizeCidade } from './prazosUf.js';
 
 const siglaDe = (uf) => String(uf ?? '').trim().toUpperCase();
 
@@ -92,6 +93,65 @@ export function nomeNacional(iso) {
   const fixo = NACIONAIS_FIXOS[String(iso).slice(5)];
   if (fixo) return fixo;
   return iso === toIsoKey(addCalendarDays(pascoa(Number(String(iso).slice(0, 4))), -2)) ? 'Sexta-feira Santa' : '';
+}
+
+/**
+ * Lê uma lista colada do Excel (colunas separadas por tabulação ou ";"):
+ * Data | Esfera | UF | Cidade/Abrangência | Nome do Feriado. Com cabeçalho, a ordem das colunas é livre.
+ * @returns {{nacionais:string[], regionais:Array, erros:string[]}}
+ */
+export function lerListaFeriados(texto) {
+  const linhas = String(texto ?? '').split(/\r?\n/)
+    .map((l, i) => ({ n: i + 1, cels: l.split(l.includes('\t') ? '\t' : ';').map((c) => c.trim().replace(/^"(.*)"$/, '$1')) }))
+    .filter((l) => l.cels.some(Boolean));
+  let col = { data: 0, esfera: 1, uf: 2, cidade: 3, nome: 4 };
+  const head = (linhas[0]?.cels || []).map(normalizeText);
+  if (head.includes('data')) {
+    const achar = (...inicios) => head.findIndex((t) => inicios.some((x) => t.startsWith(x)));
+    col = { data: head.indexOf('data'), esfera: achar('esfera', 'abrangencia', 'tipo'), uf: achar('uf', 'estado'), cidade: achar('cidade', 'municipio'), nome: achar('nome', 'feriado') };
+    linhas.shift();
+  }
+
+  const nacionais = new Set();
+  const regionais = [];
+  const erros = [];
+  for (const { n, cels } of linhas) {
+    const cel = (k) => cels[col[k]] || '';
+    const d = parseAnyDate(cel('data'));
+    let uf = siglaDe(cel('uf'));
+    if (['BR', 'BRASIL', 'NACIONAL', '-'].includes(uf)) uf = '';
+    let esfera = normalizeText(cel('esfera'));
+    if (!esfera) esfera = !uf ? 'nacional' : cel('cidade') ? 'municipal' : 'estadual';
+    const cidade = esfera === 'municipal' ? cel('cidade').replace(/\s*[-/]\s*[A-Za-z]{2}$/, '').toUpperCase() : '';
+
+    if (!d) erros.push(`linha ${n}: "${cel('data')}" não é uma data`);
+    else if (!['nacional', 'estadual', 'distrital', 'municipal'].includes(esfera)) erros.push(`linha ${n}: esfera "${cel('esfera')}" não reconhecida`);
+    else if (esfera === 'nacional') nacionais.add(toIsoKey(d));
+    else if (!UFS.includes(uf)) erros.push(`linha ${n}: estado "${cel('uf')}" não existe`);
+    else if (esfera === 'municipal' && !cidade) erros.push(`linha ${n}: feriado municipal sem cidade`);
+    else regionais.push({ data: toIsoKey(d), uf, cidade, nome: cel('nome') });
+  }
+  return { nacionais: [...nacionais].sort(), regionais, erros };
+}
+
+/**
+ * Soma a lista lida ao que já está cadastrado. Repetido não entra de novo, nem o regional que cai em data nacional.
+ * @returns {{holidays:string[], feriadosRegionais:Array, novos:{nacional:number, estadual:number, municipal:number}, ignorados:number}}
+ */
+export function incluirLista(config, lido) {
+  const antesNac = new Set(config.holidays || []);
+  const antesReg = juntarRegionais(config.feriadosRegionais || []);
+  const holidays = [...new Set([...antesNac, ...lido.nacionais])].sort();
+  const nacionais = new Set(holidays);
+  const feriadosRegionais = juntarRegionais(antesReg, lido.regionais.filter((f) => !nacionais.has(f.data)));
+  const municipais = (l) => l.filter((f) => f.cidade).length;
+  const novos = {
+    nacional: holidays.length - antesNac.size,
+    municipal: municipais(feriadosRegionais) - municipais(antesReg)
+  };
+  novos.estadual = feriadosRegionais.length - antesReg.length - novos.municipal;
+  const total = lido.nacionais.length + lido.regionais.length;
+  return { holidays, feriadosRegionais, novos, ignorados: total - novos.nacional - novos.estadual - novos.municipal };
 }
 
 /** "Aniversário (SAO PAULO/SP)", "SP" etc. */
